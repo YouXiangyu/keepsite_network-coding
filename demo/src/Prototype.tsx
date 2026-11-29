@@ -33,7 +33,7 @@ export default function Prototype({ session }: { session: SignedInSession }) {
   const route = parseRoute(path);
   const { data, ready, busy, capabilities, storageError, syncError, runMutation, runReconciliation, rebuilding, connected, eventPort, retry } = useAccountWorkspace(session);
   const coverSetting = useCoverPreference();
-  const coverPreference = coverSetting.preference ?? 'original';
+  const coverPreference = coverSetting.preference;
   const collection = ticketCollections(data.tickets), tickets = collection.tickets;
   const item = 'id' in route ? tickets.find(ticket => ticket.id === route.id) : undefined;
   const [deleting, setDeleting] = useState(false);
@@ -78,7 +78,7 @@ export default function Prototype({ session }: { session: SignedInSession }) {
   } else if (route.type === 'mine') content = <MinePage user={session.user} collection={collection} logoutBusy={logoutBusy} onLogout={() => void logout()} />;
   else if (route.type === 'months') content = <section className="months-page"><Link to="/mine" className="back-link"><ArrowLeft size={18} />返回我的</Link><header className="page-heading"><h1>全部月份</h1><p>{collection.months.length} 个观影月份</p></header>{collection.months.length ? <MonthCards months={collection.months} /> : <div className="empty-state"><h2>还没有观影月份</h2><Link to="/tickets" className="text-link">查看票夹</Link></div>}</section>;
   else if (route.type === 'new' || route.type === 'edit') content = <>{back}<TicketEditor key={path.split('?')[0]} item={item} editId={route.type === 'edit' ? route.id : undefined} busy={busy} runMutation={runMutation} runReconciliation={runReconciliation} processingEnabled={!!capabilities?.processing} processingUnavailableReason={capabilities?.processingUnavailableReason ?? null} cancelTo={route.type === 'edit' ? detailPath(route.id, source) : '/tickets'} onSaved={id => navigate(detailPath(id, source))} /></>;
-  else if (route.type === 'detail' && item) content = <>{back}<div className="detail-layout"><div><TicketImage media={selectCover(item, coverPreference)} title={item.fields.title} />{coverPreference === 'poster' && item.media.poster && <PosterAttribution source={item.media.poster.source} />}{coverPreference === 'poster' && item.media.poster && <details className="original-photo"><summary>查看原票照片</summary><TicketImage media={item.media.original} title="原票照片" /></details>}</div>
+  else if (route.type === 'detail' && item) content = <>{back}<div className="detail-layout"><div><TicketImage media={selectCover(item, coverPreference)} fallback={coverPreference === 'poster' && item.media.poster ? item.media.original : undefined} title={item.fields.title} />{coverPreference === 'poster' && item.media.poster && <PosterAttribution source={item.media.poster.source} />}{coverPreference === 'poster' && item.media.poster && <details className="original-photo"><summary>查看原票照片</summary><TicketImage media={item.media.original} title="原票照片" /></details>}</div>
     <section className="detail-information"><span className="eyebrow">MOVIE TICKET</span><h1>{item.fields.title || '待补充片名'}</h1><dl className="ticket-facts">{fieldNames.map(key => <div key={key}><dt>{fieldLabels[key]}</dt><dd>{item.fields[key].replace('T', ' ') || '未填写'}<small>{sourceLabels[item.fieldSources[key]]}</small></dd></div>)}</dl>
     <div className="status-panel"><h2>保存状态</h2><p>{item.media.original.cloudStatus === 'saved' ? '原票已保存到云端' : '原票已保存到当前服务器，尚未云存'}</p><p>{item.media.poster ? item.media.poster.cloudStatus === 'saved' ? '海报已保存到云端' : '海报尚未云存' : '暂无海报，正在显示原票'}</p><p>本机可用情况以图片下方的校验与缓存状态为准。</p></div>
     <ProcessingStatus key={item.id} ticket={item} capabilities={capabilities} busy={busy} runMutation={runMutation} runReconciliation={runReconciliation} />
@@ -98,6 +98,7 @@ export default function Prototype({ session }: { session: SignedInSession }) {
       {(storageError || syncError) && <div className="form-error" role="alert">{storageError || syncError}<button className="text-button" onClick={retry} disabled={busy}>重试</button></div>}
       {actionError && !deleting && <p className="form-error" role="alert">{actionError}</p>}
       {rebuilding && ready && <p className="status-note" role="status">正在重新校准票夹，当前页面和草稿仍保留。</p>}
+      {coverSetting.preference === null && coverSetting.error && !devicesPage && <p className="form-error" role="alert">封面设置读取失败：{coverSetting.error} <button className="text-button" onClick={() => void coverSetting.refresh()}>重试封面设置</button></p>}
       {ready ? content : <p role="status">正在读取票夹…</p>}
     </main><WebDialog title="删除这张电影票？" open={deleting} onOpenChange={value => { if (!busy) setDeleting(value); }}><p>删除后将撤销后续读取权限。云端对象按保留策略处理。</p>{actionError && <p className="form-error" role="alert">{actionError}</p>}<div className="action-row"><button className="danger-button" disabled={busy} onClick={remove}>{busy ? '正在删除…' : '确认删除'}</button><button className="secondary-button" disabled={busy} onClick={() => setDeleting(false)}>取消</button></div></WebDialog>
   </div></MediaProvider></CoverContext.Provider>;

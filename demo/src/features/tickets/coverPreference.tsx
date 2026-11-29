@@ -2,8 +2,9 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { errorMessage, getCoverPreference, setCoverPreference, type CoverPreference } from '../../api';
 import type { Ticket } from '../../data';
 
-export const CoverContext = createContext<CoverPreference>('poster');
-export function selectCover(ticket: Ticket, preference: CoverPreference) {
+export const CoverContext = createContext<CoverPreference | null>(null);
+export function selectCover(ticket: Ticket, preference: CoverPreference | null) {
+  if (preference === null) return undefined;
   return preference === 'original' ? ticket.media.original : ticket.media.poster ?? ticket.media.original;
 }
 export function useCoverPreference() {

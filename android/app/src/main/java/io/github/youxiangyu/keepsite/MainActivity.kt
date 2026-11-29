@@ -242,12 +242,13 @@ class MainActivity : AppCompatActivity() {
         val key: Any = when {
             state.session == null -> "boot"
             !authenticated -> listOf("auth", model.authForm.mode, state.session.configured, state.session.emailEnabled, state.session.googleEnabled)
+            state.coverPreference == null && model.route in listOf("library", "month", "mine", "detail") -> listOf("cover-loading", model.route, state.coverPreferenceError)
             model.route == "editor" -> listOf("editor", state.draft?.operationId)
             model.route == "detail" -> listOf("detail", state.coverPreference, state.tickets.find { it.id == model.detailId })
             model.route == "mine" -> listOf("mine", state.session.name, state.session.email, state.ready, state.coverPreference,
                 state.tickets.map { listOf(it.id, it.fields.title, it.fields.showtime, it.createdAt, it.cover.assetId, it.cover.sha256) })
             model.route == "month" -> listOf("month", model.month)
-            model.route == "account" -> listOf("account", state.session.email, state.session.emailEnabled, state.session.googleEnabled, state.accountMethods, state.accountPasswordEmail, state.coverPreference)
+            model.route == "account" -> listOf("account", state.session.email, state.session.emailEnabled, state.session.googleEnabled, state.accountMethods, state.accountPasswordEmail, state.coverPreference, state.coverPreferenceError)
             model.route == "sync" -> listOf("sync", state.cache, state.peer)
             model.route == "about" -> "about"
             else -> "library"
@@ -268,6 +269,10 @@ class MainActivity : AppCompatActivity() {
                     addUpdatePanel(this)
                 }
                 !authenticated -> authScreen(state.session!!)
+                state.coverPreference == null && model.route in listOf("library", "month", "mine", "detail") -> scrollColumn().apply {
+                    add(label(state.coverPreferenceError.ifBlank { "正在读取封面设置…" }), Space.L)
+                    if (state.coverPreferenceError.isNotBlank()) add(action("重试封面设置", clicked = controller::refresh), Space.M)
+                }
                 model.route == "editor" -> editorScreen(state)
                 model.route == "detail" -> detailScreen(state)
                 model.route == "mine" -> mineScreen(state)
@@ -492,7 +497,7 @@ class MainActivity : AppCompatActivity() {
         }
         fun retryFailedImages() {
             bound.filter { it.box.isAttachedToWindow }.forEach { holder ->
-                tickets.getOrNull(holder.bindingAdapterPosition)?.let { holder.presenter.retryFailed(it.coverFor(coverPreference)) }
+                tickets.getOrNull(holder.bindingAdapterPosition)?.let { ticket -> ticket.coverFor(coverPreference)?.let { holder.presenter.retryFailed(it, ticket.original.takeIf { coverPreference == "poster" }) } }
             }
         }
         inner class Holder(val box: LinearLayout, val image: ImageView, val title: TextView, val caption: TextView, val date: TextView, val meta: TextView) : RecyclerView.ViewHolder(box) {
@@ -514,7 +519,8 @@ class MainActivity : AppCompatActivity() {
             val ticket = tickets[position]; bound.add(holder)
             holder.title.text = ticket.fields.title.ifBlank { "待补充片名" }
             holder.image.contentDescription = "${holder.title.text}封面"
-            (holder.image as TicketCoverView).setRatio(ticket.coverFor(coverPreference).width, ticket.coverFor(coverPreference).height)
+            val cover = ticket.coverFor(coverPreference)
+            (holder.image as TicketCoverView).setRatio(cover?.width ?: 3, cover?.height ?: 4)
             holder.date.text = ticket.fields.showtime.take(10).replace('-', '.').ifBlank { "日期待补充" }
             holder.meta.text = listOf(
                 if (ticket.processingStatus in listOf("ready", "not_started")) "" else Presentation.processing(ticket.processingStatus),
@@ -524,18 +530,21 @@ class MainActivity : AppCompatActivity() {
             holder.meta.isVisible = holder.meta.text.isNotBlank()
             holder.box.contentDescription = "打开${holder.title.text}详情"
             holder.box.setOnClickListener { openDetail(ticket, model.route) }
-            holder.presenter.bind(ticket.coverFor(coverPreference))
+            if (cover != null) holder.presenter.bind(cover, ticket.original.takeIf { coverPreference == "poster" }) else holder.presenter.close()
         }
         override fun getItemCount() = tickets.size
         override fun onViewRecycled(holder: Holder) { holder.presenter.close(); bound.remove(holder) }
         override fun onViewDetachedFromWindow(holder: Holder) { holder.presenter.close() }
         override fun onViewAttachedToWindow(holder: Holder) {
             val position = holder.bindingAdapterPosition
-            if (position != RecyclerView.NO_POSITION) holder.presenter.bind(tickets[position].coverFor(coverPreference))
+            if (position != RecyclerView.NO_POSITION) {
+                val ticket = tickets[position]
+                ticket.coverFor(coverPreference)?.let { holder.presenter.bind(it, ticket.original.takeIf { coverPreference == "poster" }) }
+            }
         }
         override fun close() { bound.forEach { it.presenter.close() }; bound.clear() }
     }
-    private fun picture(body: LinearLayout, description: String, ref: MediaRef? = null, top: Int = Space.L, size: MediaRef? = ref): MediaPresenter {
+    private fun picture(body: LinearLayout, description: String, ref: MediaRef? = null, top: Int = Space.L, size: MediaRef? = ref, fallback: MediaRef? = null): MediaPresenter {
         val surface = rounded(R.color.mv_soft, Radius.PANEL)
         val image = (if (size != null) TicketCoverView(this).apply { setRatio(size.width, size.height) } else ImageView(this)).apply {
             contentDescription = description; scaleType = ImageView.ScaleType.FIT_CENTER; clipToOutline = true
@@ -550,8 +559,8 @@ class MainActivity : AppCompatActivity() {
         return MediaPresenter(controller, imageExecutor, image, caption).also { presenter ->
             media.add(presenter)
             if (ref != null) {
-                presenter.bind(ref)
-                status.addView(action("重新加载图片", ButtonKind.Text) { presenter.close(); presenter.bind(ref) }.apply {
+                presenter.bind(ref, fallback)
+                status.addView(action("重新加载图片", ButtonKind.Text) { presenter.close(); presenter.bind(ref, fallback) }.apply {
                     style(Type.Label); setPadding(dp(Space.S), 0, 0, 0)
                 })
             }
@@ -577,7 +586,7 @@ class MainActivity : AppCompatActivity() {
         val ticket = state.tickets.find { it.id == model.detailId }
         if (ticket == null) { body.add(label("这张电影票已不存在。", color = R.color.mv_muted), Space.XL); return }
         body.add(pageTitle(ticket.fields.title.ifBlank { "待补充片名" }), Space.XS)
-        picture(body, "电影封面", ticket.coverFor(state.coverPreference))
+        picture(body, "电影封面", ticket.coverFor(state.coverPreference), fallback = ticket.original.takeIf { state.coverPreference == "poster" })
         infoPanel(body, "电影票信息", listOf("片名", "影院", "影厅", "座位", "放映时间").zip(ticket.fields.copy(showtime = ticket.fields.showtime.replace('T', ' ')).values()))
         val saved = infoPanel(body, "保存状态", listOfNotNull("自动处理" to Presentation.processing(ticket.processingStatus),
             "原票" to Presentation.cloud(ticket.original.cloudStatus), ticket.poster?.let { "海报" to Presentation.cloud(it.cloudStatus) }))
@@ -746,7 +755,7 @@ class MainActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(dp(Size.INDICATOR), dp(Size.INDICATOR)).apply { marginStart = dp(Space.XS) })
     }
     private fun thumbnail(image: ImageView, ticket: Ticket, caption: TextView = TextView(this)) {
-        media.add(MediaPresenter(controller, imageExecutor, image, caption, compact = true, maxEdge = THUMBNAIL_EDGE).also { it.bind(ticket.coverFor(controller.snapshot().coverPreference)) })
+        media.add(MediaPresenter(controller, imageExecutor, image, caption, compact = true, maxEdge = THUMBNAIL_EDGE).also { presenter -> val preference = controller.snapshot().coverPreference; ticket.coverFor(preference)?.let { presenter.bind(it, ticket.original.takeIf { preference == "poster" }) } })
     }
     private fun recentCard(ticket: Ticket): LinearLayout = column().apply {
         val title = ticket.fields.title.ifBlank { "待补充片名" }
@@ -801,6 +810,7 @@ class MainActivity : AppCompatActivity() {
             add(label("同一账号的 Web 与 Android 共用此设置。"), Space.M)
             val preference = state.coverPreference
             if (preference == null) {
+                add(label(state.coverPreferenceError.ifBlank { "正在读取封面设置…" }), Space.M)
                 add(action("读取封面设置", clicked = controller::refresh), Space.M)
             } else {
                 add(label(if (preference == "poster") "当前：展示电影海报" else "当前：仅展示原票照片"), Space.M)

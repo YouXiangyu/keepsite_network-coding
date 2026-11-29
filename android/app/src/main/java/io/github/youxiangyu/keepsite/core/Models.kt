@@ -40,7 +40,11 @@ data class Ticket(
     val processingError: String?, val operationId: String,
 ) {
     val cover get() = poster ?: original
-    fun coverFor(preference: String?) = if (preference == "poster") cover else original
+    fun coverFor(preference: String?): MediaRef? = when (preference) {
+        "poster" -> cover
+        "original" -> original
+        else -> null
+    }
 }
 
 data class Session(
@@ -76,6 +80,7 @@ data class AppState(
     /** Exact submission acknowledged by the server. */
     val completedAuth: AuthSubmission? = null,
     val coverPreference: String? = null,
+    val coverPreferenceError: String = "",
 )
 
 /** UI calls are non-blocking. Listener/media callbacks are delivered on the main thread. */

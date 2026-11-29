@@ -22,6 +22,7 @@ async function mockApi(page: Page, options: { user?: string; configured?: boolea
     processing: options.processing ?? false,
     accountMethods: { password: { linked: true, email: 'a@example.test' as string | null }, google: { linked: false, email: null as string | null } },
     peerMessages: [] as any[],
+    coverPreferences: new Map<string, 'poster' | 'original'>(),
   };
   const currentData = (user = server.user) => {
     if (!server.data.has(user)) { const ticket = sampleItem(); ticket.fields.title = `${user.toUpperCase()} 的电影票`; ticket.media.original.cloudStatus = options.cloud === false ? 'not_configured' : 'saved'; server.data.set(user, { tickets: options.empty ? [] : [ticket] }); }
@@ -112,6 +113,13 @@ async function mockApi(page: Page, options: { user?: string; configured?: boolea
       return respond(route, response).catch(() => {});
     }
     if (method !== 'GET' && request.headers()['x-csrf-token'] !== (server.csrfToken ?? `csrf-${server.user}`)) return respond(route, { detail: 'CSRF' }, 403);
+    if (path === '/api/account/cover-preference') {
+      if (method === 'PUT') {
+        if (!['poster', 'original'].includes(body?.coverPreference)) return respond(route, { detail: 'invalid preference' }, 422);
+        server.coverPreferences.set(server.user, body.coverPreference);
+      }
+      return respond(route, { coverPreference: server.coverPreferences.get(server.user) ?? 'poster' });
+    }
     if (path.startsWith('/api/operations/')) { const operationId = path.split('/')[3]; const applied = server.appliedOperations.has(`${server.user}/${operationId}`); return respond(route, { serverId: 'web-server', operationId, applied, committedCursor: applied ? history().cursor : null }); }
     if (path.startsWith('/api/uploads/')) { const upload = server.uploads.get(`${server.user}/${path.split('/')[3]}`); return respond(route, upload ?? { detail: '未找到上传' }, upload ? 200 : 404); }
     if (path.endsWith('/download')) { const hash = path.split('/')[3]; const assets = currentData().tickets.flatMap(ticket => [ticket.media.original, ticket.media.poster]).filter(Boolean); const asset = assets.find(asset => asset!.assetId === hash) ?? media(); return respond(route, { ...asset, transport: 'server', expiresAt: Date.now() + 60000 }); }
@@ -1541,4 +1549,45 @@ test('native date intrinsic-width pressure stays inside the editor column', asyn
     await info.attach(`native-date-pressure-${width}`, { body: JSON.stringify(await editorWidthDiagnostics(page)), contentType: 'application/json' });
     if (width === 390) await page.screenshot({ path: info.outputPath('native-date-pressure-390.png') });
   }
+});
+
+
+test('cover preference waits for confirmation and original mode survives late posters and reload', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const ticket = sampleItem(); const poster = imageFixture(240), next = imageFixture(241);
+  ticket.media.poster = { ...poster.asset, source: posterSource() };
+  api.data.set('a', { tickets: [ticket] }); await servePoster(page, poster); await servePoster(page, next);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/account/cover-preference', async route => { await gate; await route.fallback(); });
+  await page.goto('/tickets/item-1');
+  await expect(page.getByText('正在读取封面设置…').first()).toBeVisible();
+  await expect(page.locator('.ticket-image img')).toHaveCount(0);
+  release();
+  await expect(page.locator('.ticket-image img').first()).toBeVisible();
+  await openDevices(page);
+  await page.getByLabel('封面偏好').selectOption('original');
+  await expect(page.getByLabel('封面偏好')).toHaveValue('original');
+  await page.goto('/tickets/item-1');
+  const hash = () => page.locator('.ticket-image img').first().evaluate(async image => {
+    const bytes = await (await fetch((image as HTMLImageElement).src)).arrayBuffer();
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
+  });
+  await expect(page.locator('.ticket-image img').first()).toBeVisible();
+  await expect.poll(hash).toBe(pngHash);
+  ticket.media.poster = { ...next.asset, source: posterSource() }; ticket.version++; api.revision++;
+  await expect.poll(hash).toBe(pngHash);
+  await page.reload();
+  await expect(page.locator('.ticket-image img').first()).toBeVisible();
+  await expect.poll(hash).toBe(pngHash);
+});
+
+test('unavailable poster falls back to original and retains failure feedback', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const ticket = sampleItem(), poster = imageFixture(242);
+  ticket.media.poster = { ...poster.asset, source: posterSource() }; api.data.set('a', { tickets: [ticket] });
+  await page.route('**/api/media/' + poster.asset.sha256 + '**', route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"海报文件不可用"}' }));
+  await page.goto('/tickets/item-1');
+  await expect(page.getByText(/海报不可用，已回退原票/)).toBeVisible();
+  await expect(page.locator('.ticket-image img').first()).toBeVisible();
 });

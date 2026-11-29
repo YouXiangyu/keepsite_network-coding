@@ -6,7 +6,7 @@ import TicketImage from './TicketImage';
 import { useTicketCover } from './coverPreference';
 function CoverImage({ ticket }: { ticket: import('../../data').Ticket }) {
   const cover = useTicketCover(ticket);
-  return <TicketImage retry={false} media={cover} title={ticket.fields.title} />;
+  return <TicketImage retry={false} media={cover} fallback={cover === ticket.media.poster ? ticket.media.original : undefined} title={ticket.fields.title} />;
 }
 import { HOME_MONTH_LIMIT, MONTH_PREVIEW_LIMIT, type MonthCollection, type ticketCollections } from './collections';
 

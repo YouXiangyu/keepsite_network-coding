@@ -135,6 +135,7 @@ class HttpApi(val origin: String, private val secrets: SecretStore) : Closeable 
         }.build()
         try {
             val transport = when {
+                method == "GET" && path == "/api/account/cover-preference" -> readClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
                 method == "GET" -> readClient
                 path == "/api/media" -> client.newBuilder().callTimeout(120, TimeUnit.SECONDS).build()
                 else -> client
