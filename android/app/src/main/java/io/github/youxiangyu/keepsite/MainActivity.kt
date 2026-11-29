@@ -246,7 +246,7 @@ class MainActivity : AppCompatActivity() {
             model.route == "editor" -> listOf("editor", state.draft?.operationId)
             model.route == "detail" -> listOf("detail", state.coverPreference, state.tickets.find { it.id == model.detailId })
             model.route == "mine" -> listOf("mine", state.session.name, state.session.email, state.ready, state.coverPreference,
-                state.tickets.map { listOf(it.id, it.fields.title, it.fields.showtime, it.createdAt, it.cover.assetId, it.cover.sha256) })
+                state.tickets.map { listOf(it.id, it.fields.title, it.fields.showtime, it.createdAt, it.cover.assetId, it.cover.sha256, it.original.assetId, it.original.sha256) })
             model.route == "month" -> listOf("month", model.month)
             model.route == "account" -> listOf("account", state.session.email, state.session.emailEnabled, state.session.googleEnabled, state.accountMethods, state.accountPasswordEmail, state.coverPreference, state.coverPreferenceError)
             model.route == "sync" -> listOf("sync", state.cache, state.peer)
@@ -288,7 +288,7 @@ class MainActivity : AppCompatActivity() {
             updateEditor(state)
             if (revealEditorError) editorLayout?.revealNotice()
         }
-        if (model.route in listOf("library", "month") && authenticated) updateLibrary(state)
+        if (model.route in listOf("library", "month") && authenticated && state.coverPreference != null) updateLibrary(state)
         updateInstallGuard(); considerUpdateInstall()
     }
     private fun navigationItem(title: String, route: String, clicked: () -> Unit): LinearLayout = column().apply {

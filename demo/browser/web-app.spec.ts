@@ -1591,3 +1591,17 @@ test('unavailable poster falls back to original and retains failure feedback', a
   await expect(page.getByText(/海报不可用，已回退原票/)).toBeVisible();
   await expect(page.locator('.ticket-image img').first()).toBeVisible();
 });
+
+
+test('initial preference failure is recoverable without guessing a cover', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const ticket = sampleItem(), poster = imageFixture(243);
+  ticket.media.poster = { ...poster.asset, source: posterSource() };
+  api.data.set('a', { tickets: [ticket] }); await servePoster(page, poster);
+  await page.route('**/api/account/cover-preference', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"设置暂不可用"}' }), { times: 1 });
+  await page.goto('/tickets/item-1');
+  await expect(page.getByText(/封面设置读取失败/)).toBeVisible();
+  await expect(page.locator('.ticket-image img')).toHaveCount(0);
+  await page.getByRole('button', { name: '重试封面设置' }).click();
+  await expect(page.locator('.ticket-image img').first()).toBeVisible();
+});
