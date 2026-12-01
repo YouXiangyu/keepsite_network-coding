@@ -62,6 +62,13 @@ def test_s3_direct_download_is_opt_in_and_never_authorizes_unreferenced_or_forei
             assert fallback["expiresAt"] > int(time.time() * 1000)
             assert not calls
             monkeypatch.setenv("KEEPSITE_DIRECT_DOWNLOAD", "1")
+            # Trial media stays behind session authorization even immediately before expiry.
+            alice = app.state.auth.sessions["session-alice"]
+            trial = {**alice, "guestExpiresAt": int(time.time() * 1000) + 1000}
+            app.state.auth.sessions["session-alice"] = trial
+            assert client.get(endpoint).json()["transport"] == "server"
+            assert not calls
+            app.state.auth.sessions["session-alice"] = alice
             authorized = client.get(endpoint).json()
             assert authorized["transport"] == "s3" and authorized["sha256"] == asset["assetId"]
             assert calls[0]["ExpiresIn"] == 60 and calls[0]["HttpMethod"] == "GET"

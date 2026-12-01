@@ -115,6 +115,9 @@ def create_app(data_dir: Path | None = None, *, auth_provider=None, object_store
         auth_provider = install_auth
     app.state.auth = auth_provider(app, root, on_authenticated=lambda user: accounts.ensure_account(
         store, user["id"], user["email"], user.get("name", "")))
+    if hasattr(app.state.auth, "account_auth"):
+        from .guest_retention import expire_guests
+        recovery.expire_guests = lambda: expire_guests(app.state.auth, store)
     from .sync_notifications import SyncNotificationHub
     from .sync_socket import install_sync_socket
     from .peer_service import PeerService

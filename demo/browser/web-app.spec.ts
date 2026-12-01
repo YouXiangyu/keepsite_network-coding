@@ -30,7 +30,7 @@ async function mockApi(page: Page, options: { user?: string; configured?: boolea
     return server.data.get(user)!;
   };
   const session = () => ({ authenticated: !!server.user, configured: server.configured, providers: { google: server.google, email: true },
-    ...(server.user ? { user: { id: server.user, email: `${server.user}@example.test`, name: server.user }, csrfToken: server.csrfToken ?? `csrf-${server.user}` } : {}) });
+    ...(server.user ? { user: { id: server.user, email: server.user === 'guest' ? '' : `${server.user}@example.test`, name: server.user, ...(server.user === 'guest' ? { guestExpiresAt: 1900000000000 } : {}) }, csrfToken: server.csrfToken ?? `csrf-${server.user}` } : {}) });
   const capabilities = () => ({ processing: server.processing, processingUnavailableReason: server.processing ? null : '处理配置未就绪，请配置服务端识别。', deviceSync: !!options.deviceSync, cloudStorage: options.cloud !== false });
   const histories = new Map<string, { cursor: number; previous: Map<string, string>; changes: any[] }>();
   const sockets = new Set<{ user: string; send: (value: string) => void }>();
@@ -72,6 +72,10 @@ async function mockApi(page: Page, options: { user?: string; configured?: boolea
     let body: any; try { body = request.postDataJSON(); } catch { body = request.postData(); }
     server.requests.push({ path, method, body, headers: request.headers() });
     if (path === '/api/auth/session') { await options.sessionGate; return respond(route, session()).catch(() => {}); }
+    if (path === '/api/auth/guest') {
+      server.user = 'guest'; server.accountMethods.password = { linked: false, email: null };
+      return respond(route, session());
+    }
     if (path === '/api/auth/login') { if (server.unverifiedLogin) return respond(route, { detail: '请先验证邮箱。', code: 'email_unverified' }, 403); server.user = body.email.startsWith('b') ? 'b' : 'a'; return respond(route, session()); }
     if (path === '/api/auth/register') return respond(route, { verificationRequired: true, email: body.email });
     if (path === '/api/auth/verify-email') return respond(route, server.rejectVerification ? { detail: '验证码不正确。' } : { verified: true }, server.rejectVerification ? 400 : 200);
@@ -84,6 +88,7 @@ async function mockApi(page: Page, options: { user?: string; configured?: boolea
       if (body.password === 'WrongPassword123!') return respond(route, { code: 'identity_proof_failed', detail: '待绑定邮箱或密码不正确。' }, 403);
       if (body.email === 'used@example.test') return respond(route, { code: 'identity_in_use', detail: '此登录方式已属于其他票夹。' }, 409);
       if (path.endsWith('/confirm') && body.code !== '123456') return respond(route, { detail: '验证码不正确。' }, 400);
+      if (server.user === 'guest') server.user = '';
       server.accountMethods.password = { linked: true, email: body.email };
       return respond(route, server.accountMethods);
     }
@@ -1579,6 +1584,33 @@ test('native date intrinsic-width pressure stays inside the editor column', asyn
   }
 });
 
+
+test('guest opens an empty wallet, sees expiry and verifies an email to keep it', async ({ page }) => {
+  await mockApi(page, { empty: true });
+  await page.goto('/login');
+  await page.getByRole('button', { name: '以游客身份体验' }).click();
+  await expect(page.getByRole('heading', { name: '你的第一张电影票' })).toBeVisible();
+  await expect(page.getByText(/游客票夹将于/)).toBeVisible();
+  await page.getByRole('button', { name: '退出登录' }).click();
+  await expect(page.getByRole('dialog')).toContainText('退出后无法找回未绑定的票夹');
+  await page.getByRole('button', { name: '取消退出' }).click();
+  await page.getByRole('link', { name: '绑定邮箱或 Google 保留电影票' }).click();
+  const accounts = page.getByRole('region', { name: '登录方式' });
+  await accounts.getByLabel('邮箱', { exact: true }).fill('visitor@example.test');
+  await accounts.getByLabel('设置密码').fill(password);
+  await accounts.getByRole('button', { name: '发送验证邮件' }).click();
+  await accounts.getByLabel('邮件验证码', { exact: true }).fill('123456');
+  await accounts.getByLabel('刚设置的密码').fill(password);
+  await accounts.getByRole('button', { name: '验证并添加' }).click();
+  await expect(page.getByText('票夹已保留，请使用刚绑定的方式登录。')).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '以游客身份体验' }).click();
+  await page.getByRole('link', { name: '我的', exact: true }).click();
+  await page.getByRole('button', { name: '退出登录' }).click();
+  await page.getByRole('button', { name: '确认退出游客票夹' }).click();
+  await expect(page.getByText('已退出登录。', { exact: true })).toBeVisible();
+});
 
 test('cover preference waits for confirmation and original mode survives late posters and reload', async ({ page }) => {
   const api = await mockApi(page, { user: 'a' });

@@ -352,6 +352,10 @@ class MainActivity : AppCompatActivity() {
             body.add(label("服务器尚未配置身份验证，请稍后重试。", color = R.color.mv_muted), Space.S)
             body.add(action("重新连接", clicked = controller::refresh), Space.XL); return
         }
+        if (model.authForm.mode == "login") {
+            body.add(action("以游客身份体验", clicked = controller::startGuest), Space.M)
+            body.add(label("游客票夹保留七天。到期前在账户中绑定邮箱或 Google 即可保留。退出后将无法找回未绑定的票夹。", Type.Caption), Space.S)
+        }
         body.add(label(hints[model.authForm.mode].orEmpty(), color = R.color.mv_muted), Space.S)
         if (session.googleEnabled && model.authForm.mode in listOf("login", "register")) {
             body.add(action("使用 Google 继续") { controller.startGoogle(::openUrl) }, Space.XL)
@@ -833,6 +837,10 @@ class MainActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }, Space.L)
 
+        state.session?.guestExpiresAt?.let { expires ->
+            val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(expires))
+            body.add(label("游客票夹将于 ${date} 到期。请在到期前绑定邮箱或 Google，绑定后重新登录。"), Space.M)
+        }
         body.add(sectionTitle("封面显示"), Space.XL)
         body.add(panel().apply {
             add(label("同一账号的 Web 与 Android 共用此设置。"), Space.M)
@@ -873,7 +881,10 @@ class MainActivity : AppCompatActivity() {
         body.add(panel().apply {
             setPadding(dp(Space.L), dp(Space.XS), dp(Space.L), dp(Space.XS))
             add(listRow(R.drawable.ic_logout, "退出", danger = true) {
-                MaterialAlertDialogBuilder(this@MainActivity).setTitle("退出登录？").setMessage("退出后停止同步与传输；云端记录和本机文件保留。").setNegativeButton("取消", null)
+                val warning = if (state.session?.guestExpiresAt != null)
+                    "退出后无法找回未绑定的票夹。你可以取消退出，先绑定邮箱或 Google。"
+                else "退出后停止同步与传输；云端记录和本机文件保留。"
+                MaterialAlertDialogBuilder(this@MainActivity).setTitle("退出登录？").setMessage(warning).setNegativeButton("取消", null)
                     .setPositiveButton("退出") { _, _ -> controller.logout() }.show()
             })
         }, Space.XL)

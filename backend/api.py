@@ -83,7 +83,8 @@ def install_routes(app: FastAPI, store, sync_http):
         with store.transaction() as db:
             asset = dict(store.referenced_asset(db, current_user(request), asset_id))
         url, expires_at, transport = f"/api/media/{asset['id']}", now_ms() + 60_000, "server"
-        if isinstance(store.storage, S3ObjectStore) and os.environ.get("KEEPSITE_DIRECT_DOWNLOAD") == "1":
+        if ("guestExpiresAt" not in request.state.user and isinstance(store.storage, S3ObjectStore)
+                and os.environ.get("KEEPSITE_DIRECT_DOWNLOAD") == "1"):
             url, expires_at = store.storage.download_url(asset["object_key"])
             transport = "s3"
         return {"url": url, "expiresAt": expires_at, "transport": transport,

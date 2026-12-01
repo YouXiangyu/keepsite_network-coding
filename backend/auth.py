@@ -360,6 +360,10 @@ class AuthService:
                     refresh_at REAL NOT NULL, version INTEGER NOT NULL DEFAULT 1,
                     refresh_owner TEXT, refresh_until REAL NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS guest_accounts (
+                    account_id TEXT PRIMARY KEY, sid_hash TEXT NOT NULL UNIQUE, expires REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS guest_expiry ON guest_accounts(expires);
                 CREATE TABLE IF NOT EXISTS oauth (
                     state_hash TEXT PRIMARY KEY, binding_hash TEXT NOT NULL,
                     payload BLOB NOT NULL, expires REAL NOT NULL
@@ -448,6 +452,19 @@ class AuthService:
             self.insert_session(db, values)
         return session
 
+    def create_guest(self):
+        self.require_config()
+        now = self.clock()
+        expires = now + 7 * 24 * 3600
+        sid, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        user = {'id': secrets.token_hex(32), 'name': '游客', 'email': '', 'guestExpiresAt': int(expires * 1000)}
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('INSERT INTO guest_accounts VALUES (?,?,?)', (user['id'], hashed(sid), expires))
+            self.insert_session(db, (hashed(sid), json.dumps(user), self.encrypt({}), csrf, now, expires, expires))
+            db.commit()
+        return {'sid': sid, 'user': user, 'csrf': csrf, 'expires': expires}
+
     def invalidate(self, sid):
         if sid:
             self._invalidate_digest(hashed(sid))
@@ -512,6 +529,12 @@ class AuthService:
             if row['expires'] <= self.clock():
                 self._invalidate_digest(digest)
                 return None
+            user = json.loads(row['user_json'])
+            if 'guestExpiresAt' in user:
+                with self.db() as db:
+                    active = db.execute('SELECT 1 FROM guest_accounts WHERE account_id=? AND sid_hash=? AND expires>?',
+                                        (user['id'], digest, self.clock())).fetchone()
+                return {'sid': sid, 'user': user, 'csrf': row['csrf'], 'expires': row['expires']} if active else None
             owner = None
             try:
                 tokens = self.decrypt(row['tokens'])
@@ -558,6 +581,8 @@ class AuthService:
         if row:
             try:
                 tokens = self.decrypt(row['tokens'])
+                if not tokens:
+                    return {'ok': True}
                 self.provider().revoke(tokens['refresh_token'])
             except AuthError:
                 pass  # Local invalidation is authoritative even during provider outages.
@@ -641,10 +666,25 @@ def install_auth(app: FastAPI, data_root: Path, on_authenticated=None, *, config
     async def database_error(request: Request, error):
         return failure(error)
 
+    def open_workspace(session):
+        user = session['user']
+        if 'guestExpiresAt' not in user:
+            return on_authenticated(user)
+        if service.account_auth.owner_exists(user['id']):
+            return
+        # Serialize initial creation against conversion and expiry, including a delayed request.
+        with service.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            service.account_auth._live_target(db, hashed(session['sid']), user['id'])
+            on_authenticated(user)
+            db.commit()
+
     async def initialize(session):
         if on_authenticated:
             try:
-                await run_in_threadpool(on_authenticated, session['user'])
+                await run_in_threadpool(open_workspace, session)
+            except AuthError:
+                raise
             except Exception:
                 raise AuthError(503, '账户工作区暂时无法打开，请稍后重试。', 'workspace_unavailable') from None
 
@@ -721,6 +761,18 @@ def install_auth(app: FastAPI, data_root: Path, on_authenticated=None, *, config
     native = install_native_auth(app, service, login_response, failure)
     from .account_auth import install_account_auth
     install_account_auth(app, service, failure)
+
+    @app.post('/api/auth/guest')
+    async def guest_route(request: Request):
+        try:
+            await payload(request, ())
+            existing = await run_in_threadpool(service.session, request.cookies.get(service.cookie_name))
+            if existing:
+                return JSONResponse(service.public_state(existing))
+            service.limiter.check('', 'guest-create', request.client.host if request.client else 'unknown', include_ip=False)
+            return await login_response(await run_in_threadpool(service.create_guest), request)
+        except AuthError as error:
+            return failure(error)
 
     @app.post('/api/auth/login')
     async def login_route(request: Request):

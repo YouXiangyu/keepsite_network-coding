@@ -96,6 +96,7 @@ class Store:
                     user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id),
                     PRIMARY KEY(user_id,asset_id)
                 );
+                CREATE TABLE IF NOT EXISTS guest_media_cleanup (object_key TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS upload_receipts (
                     user_id TEXT NOT NULL, asset_id TEXT NOT NULL,
                     PRIMARY KEY(user_id,asset_id),

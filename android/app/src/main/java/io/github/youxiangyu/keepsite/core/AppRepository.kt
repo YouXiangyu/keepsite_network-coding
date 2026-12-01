@@ -134,14 +134,14 @@ class AppRepository(context: Context) : AppController {
         sync = null; accountId = null; draft = null; pending.clear()
         coverGeneration++; coverWriting = false; confirmedSessionEpoch = null
     }
-    private fun expire(expected: Long) {
+    private fun expire(expected: Long, message: String = "登录状态已失效，请重新登录。") {
         synchronized(lock) {
             if (!current(expected)) return
             api.clearSession(); stopAccount()
             // This intentional invalidation owns the new anonymous generation.
             actionScope.set(api.epoch())
             publish { AppState(session = Session(configured = it.session?.configured ?: true,
-                emailEnabled = it.session?.emailEnabled ?: true, googleEnabled = it.session?.googleEnabled ?: false), error = "登录状态已失效，请重新登录。") }
+                emailEnabled = it.session?.emailEnabled ?: true, googleEnabled = it.session?.googleEnabled ?: false), error = message) }
         }
     }
     override fun refresh() = refresh(api.epoch())
@@ -214,8 +214,10 @@ class AppRepository(context: Context) : AppController {
     private fun authAction(label: String, path: String, body: JSONObject, success: String, submission: AuthSubmission? = null) = run(label) { expected ->
         api.json(path, "POST", body, false); guard(expected); publish { it.copy(message = success, completedAuth = submission) }
     }
-    override fun login(email: String, password: String) = run("正在登录") { expected ->
-        val session = Wire.session(api.json("/api/auth/login", "POST", JSONObject().put("email", email).put("password", password), false))
+    override fun startGuest() = signIn("/api/auth/guest", JSONObject())
+    override fun login(email: String, password: String) = signIn("/api/auth/login", JSONObject().put("email", email).put("password", password))
+    private fun signIn(path: String, body: JSONObject) = run("正在登录") { expected ->
+        val session = Wire.session(api.json(path, "POST", body, false))
         if (!session.authenticated) Wire.invalid()
         guard(expected); install(session, expected); if (foreground) synchronize(expected)
     }
@@ -293,7 +295,8 @@ class AppRepository(context: Context) : AppController {
             publish { it.copy(accountPasswordEmail = verifiedEmail, message = "请查收验证邮件，再输入验证码和刚设置的密码。") }
         } else {
             val methods = Wire.accountMethods(result)
-            publish { it.copy(accountMethods = methods, accountPasswordEmail = null, message = "邮箱密码登录方式已添加。") }
+            if (api.session?.guestExpiresAt != null) expire(expected, "票夹已保留，请使用刚绑定的方式登录。")
+            else publish { it.copy(accountMethods = methods, accountPasswordEmail = null, message = "邮箱密码登录方式已添加。") }
         }
     }
     override fun startGoogle(openBrowser: (String) -> Unit) = startGoogle(false, openBrowser)
@@ -329,7 +332,8 @@ class AppRepository(context: Context) : AppController {
         guard(expected); secrets.clear("google-proof")
         if (link) {
             val methods = Wire.accountMethods(result)
-            publish { it.copy(accountMethods = methods, message = "Google 登录方式已绑定。") }
+            if (api.session?.guestExpiresAt != null) expire(expected, "票夹已保留，请使用刚绑定的方式登录。")
+            else publish { it.copy(accountMethods = methods, message = "Google 登录方式已绑定。") }
             return@run
         }
         val session = Wire.session(result)
