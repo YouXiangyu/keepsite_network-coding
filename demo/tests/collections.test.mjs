@@ -1,3 +1,4 @@
+import ticketSearchCases from './ticket-search/cases.json' with { type: 'json' };
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -6,10 +7,11 @@ import { validShowtime, validateData } from '../src/data.ts';
 import { sampleItem } from './web-fixtures.mjs';
 
 const hook = registerHooks({ resolve(specifier, context, nextResolve) {
-  if (context.parentURL?.includes('/src/') && specifier.startsWith('.') && !specifier.endsWith('.ts')) return { url: new URL(specifier + '.ts', context.parentURL).href, shortCircuit: true };
+  if (context.parentURL?.includes('/src/') && specifier.startsWith('.') && !/\.\w+$/.test(specifier)) return { url: new URL(specifier + '.ts', context.parentURL).href, shortCircuit: true };
   return nextResolve(specifier, context);
 } });
 const { ticketMonth, monthLabel, orderedTickets, ticketCollections, RECENT_TICKET_LIMIT, HOME_MONTH_LIMIT, MONTH_PREVIEW_LIMIT } = await import('../src/features/tickets/collections.ts');
+const { matchesTicketSearch } = await import('../src/features/tickets/search.ts');
 hook.deregister();
 const item = (id, showtime = '2026-10-22T19:30', createdAt = 100) => ({ ...sampleItem(id), fields: { ...sampleItem(id).fields, showtime }, createdAt });
 const ids = tickets => tickets.map(ticket => ticket.id);
@@ -46,7 +48,7 @@ for (const [zone, expected] of [
   const script = `
     import { registerHooks } from 'node:module';
     const hook = registerHooks({ resolve(specifier, context, nextResolve) {
-      if (context.parentURL?.includes('/src/') && specifier.startsWith('.') && !specifier.endsWith('.ts')) return { url: new URL(specifier + '.ts', context.parentURL).href, shortCircuit: true };
+      if (context.parentURL?.includes('/src/') && specifier.startsWith('.') && !/\.\w+$/.test(specifier)) return { url: new URL(specifier + '.ts', context.parentURL).href, shortCircuit: true };
       return nextResolve(specifier, context);
     } });
     const { ticketMonth } = await import(${JSON.stringify(new URL('../src/features/tickets/collections.ts', import.meta.url).href)});
@@ -128,4 +130,9 @@ test('new snapshots immediately derive additions, date migrations, deletion and 
   assert.deepEqual(before.months.map(group => group.month), ['2026-10']);
   assert.deepEqual(ticketCollections([]), { tickets: [], recent: [], months: [], undated: [] });
   assert.deepEqual(ids(ticketCollections([item('account-b', '2025-01-01T12:00')]).tickets), ['account-b']);
+});
+test('ticket search applies the shared title and cinema matching rules', () => {
+  for (const [title, cinema, query, expected] of ticketSearchCases) {
+    assert.equal(matchesTicketSearch(query, title, cinema), expected, `${query} against ${title} / ${cinema}`);
+  }
 });

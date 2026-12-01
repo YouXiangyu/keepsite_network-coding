@@ -8,8 +8,8 @@ import io.github.youxiangyu.keepsite.core.AppRepository
 import io.github.youxiangyu.keepsite.updates.AndroidUpdateRuntime
 import io.github.youxiangyu.keepsite.updates.HandoffKind
 
-class UiViewModel(application: Application) : AndroidViewModel(application) {
-    val controller: AppController = AppRepository(application)
+class UiViewModel internal constructor(application: Application, val controller: AppController) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, AppRepository(application))
     val updates = AndroidUpdateRuntime(application)
     var route = "library"
     var detailId: String? = null
