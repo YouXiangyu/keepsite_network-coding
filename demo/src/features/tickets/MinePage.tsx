@@ -16,6 +16,7 @@ export function MonthCards({ months }: { months: MonthCollection[] }) {
   return <div className="month-grid">{months.map(group => <Link key={group.month} to={`/months/${group.month}`} className="month-card">
     <div className="month-covers" aria-hidden="true">{group.tickets.slice(0, MONTH_PREVIEW_LIMIT).map(ticket => <div className="month-photo" key={ticket.id}><CoverImage ticket={ticket} /></div>)}</div>
     <span className="month-cover-error">封面暂不可用</span>
+    <span className="month-cover-fallback">海报暂不可用，已改用原票</span>
     <h3>{group.label}</h3><p>{group.tickets.length} 张</p>
   </Link>)}</div>;
 }
