@@ -15,6 +15,7 @@ for (const file of [index, worker, hosting]) {
 
 mkdirSync(path.join(dist, "server"), { recursive: true });
 mkdirSync(path.join(dist, ".openai"), { recursive: true });
+copyFileSync(path.join(root, "src/features/tickets/dictionary/pinyin-pro-LICENSE.txt"), path.join(dist, "client/pinyin-pro-LICENSE.txt"));
 copyFileSync(worker, path.join(dist, "server", "index.js"));
 copyFileSync(hosting, path.join(dist, ".openai", "hosting.json"));
 

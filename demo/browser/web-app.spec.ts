@@ -676,7 +676,7 @@ test('returning to a browser tab rechecks a session ended elsewhere', async ({ p
 test('mobile collection preserves image proportions, searches and keeps its bottom navigation reachable', async ({ page }, info) => {
   const api = await mockApi(page, { user: 'a' });
   const images = [imageFixture(29, 180, 270), imageFixture(50, 270, 180)];
-  api.data.set('a', { tickets: images.map((image, index) => ({ ...sampleItem(`visual-${index}`), fields: { ...sampleItem().fields, title: index ? '雨夜列车' : '海边来信' }, media: { original: image.asset, poster: null } })) });
+  api.data.set('a', { tickets: images.map((image, index) => ({ ...sampleItem(`visual-${index}`), fields: { ...sampleItem().fields, title: index ? '雨夜列车' : '海边来信', cinema: index ? '万达 IMAX' : '城市影院' }, media: { original: image.asset, poster: null } })) });
   for (const image of images) await page.route(`**/api/media/${image.asset.sha256}`, route => route.fulfill({ contentType: 'image/png', body: image.bytes }));
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/tickets');
   await expect(page.locator('.ticket-card img')).toHaveCount(2);
@@ -685,8 +685,11 @@ test('mobile collection preserves image proportions, searches and keeps its bott
   expect(sizes[1].height / sizes[1].width).toBeCloseTo(2 / 3, 1);
   await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCSS('position', 'fixed');
   await page.screenshot({ path: info.outputPath('mobile-collection.png'), fullPage: true });
-  await page.getByRole('searchbox').fill('雨夜');
-  await expect(page.locator('.ticket-card')).toHaveCount(1);
+  for (const query of ['雨夜', '雨车', 'yuyelieche', 'yylc', 'wd-IMAX', '列车 万达']) {
+    await page.getByRole('searchbox').fill(query);
+    await expect(page.locator('.ticket-card')).toHaveCount(1);
+    await expect(page.locator('.ticket-card')).toContainText('雨夜列车');
+  }
   await page.getByRole('searchbox').fill('不存在的电影');
   await expect(page.getByRole('heading', { name: '没有找到匹配的电影票' })).toBeVisible();
   await page.getByRole('button', { name: '清除搜索' }).click();

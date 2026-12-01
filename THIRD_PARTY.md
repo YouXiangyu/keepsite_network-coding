@@ -16,6 +16,8 @@ M1 已移除 AnyImage/MoGe2 浮雕和 Three.js 运行链；旧模型缓存、依
 
 免费 TURN 仅调查了 Open Relay/Metered。官方页面对免费档位及公共静态端点的额度边界未能闭合，因此没有启用、注册账号或分发其凭据；强制中继验收未完成。核验链接和原因见开发计划 M3 记录，不把公开端点视为无限免费授权。
 
+票夹搜索的 Web 与 Android 共用无声调拼音词典，由锁定的 pinyin-pro 版本生成。在 `demo` 下执行 `node scripts/generate-ticket-pinyin.mjs` 可重新生成。见 [pinyin-pro MIT 许可](demo/src/features/tickets/dictionary/pinyin-pro-LICENSE.txt)。
+
 ## Android 原生客户端
 
 Android 工程直接依赖与固定版本见 `android/app/build.gradle.kts`，只使用 Google Maven、Maven Central 及构建插件所需的 Gradle Plugin Portal。本轮没有把 Gradle 缓存、AAR、SDK、debug key 或下载制品提交 Git；构建和缓存路径见 [Android README](android/README.md)。以下许可名称于 2026-10-22 从本机实际解析的相应 POM 核对；直接声明不等同于完整传递依赖清单。

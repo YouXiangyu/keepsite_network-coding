@@ -32,6 +32,8 @@ android {
         buildConfig = true
         viewBinding = true
     }
+    sourceSets["main"].resources.directories.add("../../demo/src/features/tickets/dictionary")
+    sourceSets["test"].resources.directories.add("../../demo/tests/ticket-search")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

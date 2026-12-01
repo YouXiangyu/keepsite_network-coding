@@ -1,64 +1,84 @@
 package io.github.youxiangyu.keepsite
 
-import android.icu.text.Transliterator
-import java.util.LinkedHashMap
+import org.json.JSONArray
+import java.text.Normalizer
 import java.util.Locale
 
-/** Shared fuzzy-search rules for ticket titles and cinema names. */
 internal object TicketSearch {
-    private data class SearchForms(
-        val original: String,
-        val fullPinyin: String,
-        val initials: String,
-    )
-
-    private val transliterator = ThreadLocal.withInitial {
-        Transliterator.getInstance("Han-Latin; Latin-ASCII")
-    }
-
-    private val formsCache = object : LinkedHashMap<String, SearchForms>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SearchForms>?): Boolean =
-            size > 512
-    }
-
-    private fun normalize(value: String): String = buildString {
-        value.lowercase(Locale.ROOT).codePoints().forEach { codePoint ->
-            if (Character.isLetterOrDigit(codePoint)) appendCodePoint(codePoint)
+    private data class SearchForms(val fullPinyin: String, val initials: String)
+    private val readings by lazy {
+        val rows = TicketSearch::class.java.getResourceAsStream("/ticket-pinyin.json")!!.bufferedReader().use {
+            JSONArray(it.readText())
+        }
+        buildMap {
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONArray(i)
+                val reading = row.getString(0)
+                row.getString(1).split(' ').forEach { word -> put(word, reading) }
+            }
         }
     }
+    private val maxWordLength by lazy { readings.keys.maxOf(String::length) }
+    private val formsCache = object : LinkedHashMap<String, SearchForms>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SearchForms>?): Boolean = size > 512
+    }
+    private val separators = Regex("[^\\p{L}\\p{N}]")
+    private fun normalize(value: String) =
+        Normalizer.normalize(value, Normalizer.Form.NFC).lowercase(Locale.ROOT).replace(separators, "")
 
-    private fun formsFor(value: String): SearchForms = synchronized(formsCache) {
-        formsCache[value]?.let { return it }
-        val syllables = transliterator.get()!!.transliterate(value)
-            .lowercase(Locale.ROOT)
-            .split(Regex("[^a-z0-9]+"))
-            .filter(String::isNotBlank)
-        SearchForms(
-            original = normalize(value),
-            fullPinyin = syllables.joinToString(""),
-            initials = syllables.joinToString("") { it.take(1) },
-        ).also { formsCache[value] = it }
+    private fun formsFor(original: String): SearchForms = synchronized(formsCache) {
+        formsCache.getOrPut(original) {
+            val fullPinyin = StringBuilder()
+            val initials = StringBuilder()
+            var offset = 0
+            while (offset < original.length) {
+                var end = minOf(original.length, offset + maxWordLength)
+                var reading: String? = null
+                while (end > offset) {
+                    reading = readings[original.substring(offset, end)]
+                    if (reading != null) break
+                    end--
+                }
+                if (reading != null) {
+                    for (syllable in reading.split(' ')) {
+                        fullPinyin.append(syllable)
+                        initials.append(syllable.first())
+                    }
+                    offset = end
+                } else {
+                    val character = original.codePointAt(offset)
+                    fullPinyin.appendCodePoint(character)
+                    initials.appendCodePoint(character)
+                    offset += Character.charCount(character)
+                }
+            }
+            SearchForms(fullPinyin.toString(), initials.toString())
+        }
     }
 
     private fun isSubsequence(query: String, target: String): Boolean {
-        val wanted = query.codePoints().toArray()
+        var offset = 0
         var index = 0
-        target.codePoints().forEach { codePoint ->
-            if (index < wanted.size && codePoint == wanted[index]) index++
+        while (index < target.length) {
+            val character = target.codePointAt(index)
+            if (character == query.codePointAt(offset)) {
+                offset += Character.charCount(character)
+                if (offset == query.length) return true
+            }
+            index += Character.charCount(character)
         }
-        return index == wanted.size
+        return false
     }
 
     fun matches(query: String, vararg fields: String): Boolean {
-        val normalizedQuery = normalize(query.trim())
-        if (normalizedQuery.isEmpty()) return true
-
-        return fields.any { field ->
-            val forms = formsFor(field)
-            forms.original.contains(normalizedQuery)
-                || isSubsequence(normalizedQuery, forms.original)
-                || forms.fullPinyin.contains(normalizedQuery)
-                || forms.initials.contains(normalizedQuery)
+        val wanted = normalize(query)
+        if (wanted.isEmpty()) return true
+        val originals = fields.map(::normalize)
+        if (originals.joinToString("").contains(wanted)) return true
+        return originals.any { original ->
+            isSubsequence(wanted, original) || formsFor(original).let {
+                it.fullPinyin.contains(wanted) || it.initials.contains(wanted)
+            }
         }
     }
 }

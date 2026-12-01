@@ -1,3 +1,4 @@
+import ticketSearchCases from './ticket-search/cases.json' with { type: 'json' };
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -6,7 +7,7 @@ import { validShowtime, validateData } from '../src/data.ts';
 import { sampleItem } from './web-fixtures.mjs';
 
 const hook = registerHooks({ resolve(specifier, context, nextResolve) {
-  if (context.parentURL?.includes('/src/') && specifier.startsWith('.') && !specifier.endsWith('.ts')) return { url: new URL(specifier + '.ts', context.parentURL).href, shortCircuit: true };
+  if (context.parentURL?.includes('/src/') && specifier.startsWith('.') && !/\.\w+$/.test(specifier)) return { url: new URL(specifier + '.ts', context.parentURL).href, shortCircuit: true };
   return nextResolve(specifier, context);
 } });
 const { ticketMonth, monthLabel, orderedTickets, ticketCollections, RECENT_TICKET_LIMIT, HOME_MONTH_LIMIT, MONTH_PREVIEW_LIMIT } = await import('../src/features/tickets/collections.ts');
@@ -47,7 +48,7 @@ for (const [zone, expected] of [
   const script = `
     import { registerHooks } from 'node:module';
     const hook = registerHooks({ resolve(specifier, context, nextResolve) {
-      if (context.parentURL?.includes('/src/') && specifier.startsWith('.') && !specifier.endsWith('.ts')) return { url: new URL(specifier + '.ts', context.parentURL).href, shortCircuit: true };
+      if (context.parentURL?.includes('/src/') && specifier.startsWith('.') && !/\.\w+$/.test(specifier)) return { url: new URL(specifier + '.ts', context.parentURL).href, shortCircuit: true };
       return nextResolve(specifier, context);
     } });
     const { ticketMonth } = await import(${JSON.stringify(new URL('../src/features/tickets/collections.ts', import.meta.url).href)});
@@ -130,26 +131,8 @@ test('new snapshots immediately derive additions, date migrations, deletion and 
   assert.deepEqual(ticketCollections([]), { tickets: [], recent: [], months: [], undated: [] });
   assert.deepEqual(ids(ticketCollections([item('account-b', '2025-01-01T12:00')]).tickets), ['account-b']);
 });
-
-
-test('ticket search supports continuous, ordered-subsequence, full-pinyin and initials matches for both fields', () => {
-  const cases = [
-    ['星际穿越', '星穿', true],
-    ['星际穿越', 'xingjichuanyue', true],
-    ['星际穿越', 'xjcy', true],
-    ['万达影城', '万影', true],
-    ['万达影城', 'wandayingcheng', true],
-    ['万达影城', 'wdyc', true],
-    ['InterStellar', 'INTER', true],
-    ['InterStellar', 'stellar', true],
-    ['星际穿越', '穿星', false],
-    ['万达影城', 'wdyx', false],
-  ];
-  for (const [field, query, expected] of cases) {
-    assert.equal(matchesTicketSearch(query, field), expected, `${query} against ${field}`);
+test('ticket search applies the shared title and cinema matching rules', () => {
+  for (const [title, cinema, query, expected] of ticketSearchCases) {
+    assert.equal(matchesTicketSearch(query, title, cinema), expected, `${query} against ${title} / ${cinema}`);
   }
-  assert.equal(matchesTicketSearch('万影', '星际穿越', '万达影城'), true);
-  assert.equal(matchesTicketSearch('xjcy', '万达影城', '星际穿越'), true);
-  assert.equal(matchesTicketSearch('  ', '任意片名'), true);
-  assert.equal(matchesTicketSearch('xing-ji-chuan-yue', '星际穿越'), true);
 });
