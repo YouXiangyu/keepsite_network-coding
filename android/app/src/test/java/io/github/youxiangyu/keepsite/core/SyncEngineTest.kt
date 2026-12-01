@@ -76,6 +76,16 @@ class SyncEngineTest {
         assertFalse(HttpApi.validS3Url("https://user@s3.amazonaws.com/key"))
         assertFalse(HttpApi.validS3Url("http://s3.amazonaws.com/key"))
     }
+    @Test fun latePosterOnlyReplacesTheCoverInPosterMode() {
+        val originalOnly = Wire.ticket(ticket("cover"))
+        assertNull(originalOnly.coverFor(null))
+        assertEquals(originalOnly.original, originalOnly.coverFor("poster"))
+        val hash = "b".repeat(64)
+        val updated = originalOnly.copy(poster = originalOnly.original.copy(assetId = hash, sha256 = hash))
+        assertEquals(updated.original, updated.coverFor("original"))
+        assertEquals(updated.poster, updated.coverFor("poster"))
+        assertNull(updated.coverFor(null))
+    }
     @Test fun commonsSourceUsesTheServerCanonicalFilenameEncoding() {
         val body = ticket("poster")
         val poster = JSONObject(body.getJSONObject("media").getJSONObject("original").toString())

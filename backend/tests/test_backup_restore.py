@@ -305,3 +305,32 @@ def test_restored_tombstone_grants_do_not_authorize_attaching_missing_media(expo
         response = client.patch("/api/tickets/ticket-1", headers=WRITE_HEADERS,
                                 json={"originalAssetId": deleted_payload["originalAssetId"], "operationId": "replace-missing"})
         assert response.status_code == 404
+
+
+@pytest.mark.parametrize("preference", ["original", "poster", None, "invalid"])
+def test_cover_preference_backup_restore(exported, tmp_path, preference):
+    app, _, _, _ = exported
+    user_id = USERS["alice"]["id"]
+    with app.state.store.transaction(True) as db:
+        db.execute("INSERT INTO account_preferences VALUES (?,?)", (user_id, "original"))
+    archive = create_account_backup(app.state.store, user_id)
+    with zipfile.ZipFile(archive) as source:
+        assert json.loads(source.read("manifest.json"))["coverPreference"] == "original"
+    if preference != "original":
+        modified = tmp_path / "preference.zip"
+        def change(files, manifest):
+            if preference is None:
+                manifest.pop("coverPreference")
+            else:
+                manifest["coverPreference"] = preference
+        rewrite(archive, modified, change)
+        archive = modified
+    destination = tmp_path / "restored-preference"
+    if preference == "invalid":
+        with pytest.raises(BackupError):
+            restore_account_backup(archive, destination, user_id=user_id)
+        return
+    restore_account_backup(archive, destination, user_id=user_id)
+    with TestClient(restored_app(destination), base_url=ORIGIN) as client:
+        signed_in(client)
+        assert client.get("/api/account/cover-preference").json() == {"coverPreference": preference or "poster"}

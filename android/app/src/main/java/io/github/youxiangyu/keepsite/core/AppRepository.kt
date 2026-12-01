@@ -43,6 +43,18 @@ class AppRepository(context: Context) : AppController {
     private var accountId: String? = null
     private var draft: Draft? = null
     private val syncing = AtomicBoolean()
+    private var pendingCoverRead: Triple<Long, String, Long>? = null
+    private var confirmedSessionEpoch: Long? = null
+    private val coverWorker = Executors.newSingleThreadExecutor()
+    private var coverGeneration = 0L
+    private var coverWriting = false
+    private val coverRefresh = object : Runnable {
+        override fun run() {
+            if (!foreground || closed) return
+            refreshCoverPreference()
+            main.postDelayed(this, 15_000)
+        }
+    }
     private val pending = HashMap<String, Pair<String, JSONObject>>()
 
     private data class Draft(
@@ -110,7 +122,8 @@ class AppRepository(context: Context) : AppController {
                 publish { it.copy(connected = false, busy = "", peer = it.peer.copy(registered = false, sending = 0, receiving = 0)) }
             }
         }
-        if (foreground) refresh()
+        main.removeCallbacks(coverRefresh)
+        if (foreground) { refresh(); main.postDelayed(coverRefresh, 15_000) }
     }
     private fun stopNetwork() {
         peer?.close(); peer = null; events?.close(); events = null
@@ -119,6 +132,7 @@ class AppRepository(context: Context) : AppController {
         stopNetwork(); mediaJobs.forEach(MediaJob::close)
         cacheSubscription?.close(); cacheSubscription = null; cache?.close(); cache = null
         sync = null; accountId = null; draft = null; pending.clear()
+        coverGeneration++; coverWriting = false; confirmedSessionEpoch = null
     }
     private fun expire(expected: Long) {
         synchronized(lock) {
@@ -154,8 +168,12 @@ class AppRepository(context: Context) : AppController {
                 }
             }
             api.session = session
+            confirmedSessionEpoch = expected
             publish { it.copy(session = session, error = "") }
-            if (session.authenticated && foreground && events == null) startNetwork(expected)
+            if (session.authenticated && foreground) {
+                refreshCoverPreference()
+                if (events == null) startNetwork(expected)
+            }
         }
     }
     private fun startNetwork(expected: Long) {
@@ -209,6 +227,56 @@ class AppRepository(context: Context) : AppController {
     override fun resetPassword(submission: AuthSubmission) = authAction("正在发送重置邮件", "/api/auth/forgot-password", JSONObject().put("email", submission.email), "重置请求已提交，请查收邮件。", submission)
     override fun confirmPassword(email: String, code: String, password: String) = authAction("正在重置密码", "/api/auth/reset-password",
         JSONObject().put("email", email).put("code", code).put("password", password), "密码已重置，请重新登录。")
+    private fun checkedCoverPreference(value: JSONObject): String =
+        Wire.text(value, "coverPreference").also { if (it !in setOf("poster", "original")) Wire.invalid() }
+
+    override fun refreshCoverPreference() {
+        val scope = synchronized(lock) {
+            val user = state.session?.userId ?: return
+            val epoch = api.epoch()
+            if (closed || !foreground || coverWriting || confirmedSessionEpoch != epoch) return
+            val read = Triple(epoch, user, coverGeneration)
+            if (pendingCoverRead == read) return
+            pendingCoverRead = read
+            read
+        }
+        val (expected, user, generation) = scope
+        fun valid() = foreground && state.session?.userId == user && coverGeneration == generation && !coverWriting
+        fun finished() = synchronized(lock) { if (pendingCoverRead == scope) pendingCoverRead = null }
+        try {
+            coverWorker.execute {
+                try {
+                    val value = api.withScope(expected) { checkedCoverPreference(api.json("/api/account/cover-preference")) }
+                    publish(expected, predicate = { valid() && (state.coverPreference != value || state.coverPreferenceError.isNotEmpty()) }) {
+                        it.copy(coverPreference = value, coverPreferenceError = "")
+                    }
+                } catch (_: CancellationException) {
+                } catch (failure: Exception) {
+                    synchronized(lock) {
+                        if (current(expected) && valid()) {
+                            if (failure is ApiFailure && failure.status == 401) {
+                                run(expected = expected, allowed = ::valid) {
+                                    synchronized(lock) { if (valid()) expire(expected) }
+                                }
+                            } else publish(expected) { it.copy(coverPreferenceError = failure.message ?: "封面设置读取失败") }
+                        }
+                    }
+                } finally { finished() }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) { finished() }
+    }
+
+    override fun setCoverPreference(value: String) = run("正在保存封面设置") { expected ->
+        require(value in setOf("poster", "original"))
+        synchronized(lock) { guard(expected); coverGeneration++; coverWriting = true }
+        try {
+            val saved = checkedCoverPreference(api.json("/api/account/cover-preference", "PUT", JSONObject().put("coverPreference", value)))
+            guard(expected)
+            publish(expected) { it.copy(coverPreference = saved, coverPreferenceError = "") }
+        } finally {
+            synchronized(lock) { coverGeneration++; coverWriting = false }
+        }
+    }
     override fun refreshAccountMethods() = run("正在读取登录方式") { expected ->
         val methods = Wire.accountMethods(api.json("/api/auth/account/methods"))
         guard(expected); publish { it.copy(accountMethods = methods) }
@@ -522,10 +590,11 @@ class AppRepository(context: Context) : AppController {
     }
     override fun close() {
         photoImporter.close()
+        main.removeCallbacks(coverRefresh)
         synchronized(lock) {
             if (closed) return
             closed = true; foreground = false; api.cancelRequests(); stopAccount(); api.close()
-            worker.shutdownNow(); mediaWorkers.shutdownNow(); listeners.clear()
+            worker.shutdownNow(); coverWorker.shutdownNow(); mediaWorkers.shutdownNow(); listeners.clear()
         }
     }
 }

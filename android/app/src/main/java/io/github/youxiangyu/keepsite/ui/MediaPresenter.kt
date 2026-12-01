@@ -18,9 +18,10 @@ class MediaPresenter(
     private val controller: AppController,
     private val executor: ExecutorService,
     private val image: ImageView,
-    private val caption: TextView,
+    private val caption: TextView?,
     private val compact: Boolean = false,
     private val maxEdge: Int = 1600,
+    private val onProblem: ((String) -> Unit)? = null,
 ) : Closeable {
     private val main = Handler(Looper.getMainLooper())
     private var lease: Closeable? = null
@@ -28,22 +29,39 @@ class MediaPresenter(
     private var generation = 0
     private var key: String? = null
     private var failed = false
-    fun bind(ref: MediaRef) {
-        if (key == ref.assetId + ref.sha256) return
-        close(); key = ref.assetId + ref.sha256
+    private var fallbackRef: MediaRef? = null
+    private var fallbackMessage = ""
+    fun bind(ref: MediaRef, fallback: MediaRef? = null) {
+        val identity = ref.assetId + ref.sha256 + (fallback?.sha256 ?: "")
+        if (key == identity) return
+        close(); key = identity; fallbackRef = fallback?.takeIf { it.sha256 != ref.sha256 }
+        load(ref)
+    }
+    private fun load(ref: MediaRef) {
+        if (image.scaleType == ImageView.ScaleType.FIT_CENTER) (image as? TicketCoverView)?.setRatio(ref.width, ref.height)
         val expected = generation
         lease = controller.loadMedia(ref) { result ->
             if (generation != expected) return@loadMedia
             failed = result.status == "error"
+            if (failed && fallbackRef != null) {
+                fallBack(result.error.ifBlank { "海报读取失败" }); return@loadMedia
+            }
             status(if (result.status == "error") result.error.ifBlank { Presentation.media(result.status, result.source) }
                 else Presentation.media(result.status, result.source), compact && result.status == "cached")
             if (result.file != null) showFile(result.file, expected)
             else result.bytes?.let { bytes -> decodeImage(expected) { options -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) } }
         }
     }
-    fun retryFailed(ref: MediaRef) {
-        if (!failed) return
-        close(); bind(ref)
+    private fun fallBack(reason: String) {
+        val original = fallbackRef ?: return
+        fallbackRef = null; fallbackMessage = "海报不可用，已回退原票：$reason"
+        generation++; lease?.close(); lease = null; decode?.cancel(true); decode = null
+        image.setImageDrawable(null)
+        load(original)
+    }
+    fun retryFailed(ref: MediaRef, fallback: MediaRef? = null) {
+        if (!failed && fallbackMessage.isEmpty()) return
+        close(); bind(ref, fallback)
     }
     fun local(file: File?) {
         if (file == null) { close(); status("尚未选择原票照片"); return }
@@ -68,17 +86,20 @@ class MediaPresenter(
             }.getOrNull()
             main.post {
                 if (generation != expected) { bitmap?.recycle(); return@post }
-                if (bitmap == null) { failed = true; status("图片无法解码") }
+                if (bitmap == null) { failed = true; if (fallbackRef != null) fallBack("图片无法解码") else status("图片无法解码") }
                 else { failed = false; image.setImageBitmap(bitmap) }
             }
         }
     }
     private fun status(text: String, hidden: Boolean = false) {
-        caption.text = text
-        caption.visibility = if (hidden) android.view.View.GONE else android.view.View.VISIBLE
+        val message = listOf(fallbackMessage, text).filter { it.isNotEmpty() }.joinToString(" · ")
+        onProblem?.invoke(if (failed) message else fallbackMessage)
+        caption?.text = message
+        caption?.visibility = if (hidden && fallbackMessage.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
     }
     override fun close() {
-        generation++; key = null; failed = false; decode?.cancel(true); decode = null
+        generation++; key = null; failed = false; fallbackRef = null; fallbackMessage = ""; decode?.cancel(true); decode = null
         lease?.close(); lease = null; image.setImageDrawable(null)
+        caption?.text = ""; caption?.visibility = android.view.View.GONE; onProblem?.invoke("")
     }
 }
