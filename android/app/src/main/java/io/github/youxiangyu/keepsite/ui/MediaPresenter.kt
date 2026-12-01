@@ -37,6 +37,7 @@ class MediaPresenter(
         load(ref)
     }
     private fun load(ref: MediaRef) {
+        if (image.scaleType == ImageView.ScaleType.FIT_CENTER) (image as? TicketCoverView)?.setRatio(ref.width, ref.height)
         val expected = generation
         lease = controller.loadMedia(ref) { result ->
             if (generation != expected) return@loadMedia
@@ -96,5 +97,6 @@ class MediaPresenter(
     override fun close() {
         generation++; key = null; failed = false; fallbackRef = null; fallbackMessage = ""; decode?.cancel(true); decode = null
         lease?.close(); lease = null; image.setImageDrawable(null)
+        caption.text = ""; caption.visibility = android.view.View.GONE
     }
 }
