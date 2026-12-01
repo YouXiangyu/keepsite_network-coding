@@ -1575,6 +1575,13 @@ test('guest opens an empty wallet, sees expiry and verifies an email to keep it'
   await accounts.getByLabel('刚设置的密码').fill(password);
   await accounts.getByRole('button', { name: '验证并添加' }).click();
   await expect(page.getByText('票夹已保留，请使用刚绑定的方式登录。')).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '以游客身份体验' }).click();
+  await page.getByRole('link', { name: '我的', exact: true }).click();
+  await page.getByRole('button', { name: '退出登录' }).click();
+  await page.getByRole('button', { name: '确认退出游客票夹' }).click();
+  await expect(page.getByText('已退出登录。', { exact: true })).toBeVisible();
 });
 
 test('cover preference waits for confirmation and original mode survives late posters and reload', async ({ page }) => {
