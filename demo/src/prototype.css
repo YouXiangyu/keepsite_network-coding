@@ -28,8 +28,9 @@
 .month-photo:nth-child(2) { inset: 3% 5% 9% 18%; z-index: 0; transform: rotate(5deg); }
 .month-photo .ticket-media, .month-photo .ticket-image { height: 100%; min-height: 0; aspect-ratio: auto; border-radius: 2px; }
 .month-photo .poster-fallback-note, .month-photo .media-availability, .month-photo .image-unavailable { display: none; }
-.month-cover-error { display: none; }
-.month-card:has(.month-photo:first-child [data-media-status='error']) .month-cover-error { display: block; color: var(--muted); font-size: 13px; }
+.month-cover-error, .month-cover-fallback { display: none; }
+.month-card:has(.month-photo [data-media-status='error']) .month-cover-error,
+.month-card:has(.poster-fallback-note):not(:has([data-media-status='error'])) .month-cover-fallback { display: block; color: var(--muted); font-size: 13px; }
 .month-card h3 { margin: 10px 0 2px; font-size: 15px; font-weight: 600; }
 .month-card > p { margin: 0; color: var(--muted); font-size: 13px; }
 .mine-account { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px; padding: 20px clamp(16px, 2.5vw, 32px); border: 1px solid var(--line); border-radius: var(--radius-panel); }

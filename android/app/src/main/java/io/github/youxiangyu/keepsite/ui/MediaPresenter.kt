@@ -18,9 +18,10 @@ class MediaPresenter(
     private val controller: AppController,
     private val executor: ExecutorService,
     private val image: ImageView,
-    private val caption: TextView,
+    private val caption: TextView?,
     private val compact: Boolean = false,
     private val maxEdge: Int = 1600,
+    private val onProblem: ((String) -> Unit)? = null,
 ) : Closeable {
     private val main = Handler(Looper.getMainLooper())
     private var lease: Closeable? = null
@@ -91,12 +92,14 @@ class MediaPresenter(
         }
     }
     private fun status(text: String, hidden: Boolean = false) {
-        caption.text = listOf(fallbackMessage, text).filter { it.isNotEmpty() }.joinToString(" · ")
-        caption.visibility = if (hidden && fallbackMessage.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+        val message = listOf(fallbackMessage, text).filter { it.isNotEmpty() }.joinToString(" · ")
+        onProblem?.invoke(if (failed) message else fallbackMessage)
+        caption?.text = message
+        caption?.visibility = if (hidden && fallbackMessage.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
     }
     override fun close() {
         generation++; key = null; failed = false; fallbackRef = null; fallbackMessage = ""; decode?.cancel(true); decode = null
         lease?.close(); lease = null; image.setImageDrawable(null)
-        caption.text = ""; caption.visibility = android.view.View.GONE
+        caption?.text = ""; caption?.visibility = android.view.View.GONE; onProblem?.invoke("")
     }
 }

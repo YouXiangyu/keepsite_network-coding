@@ -333,13 +333,21 @@ test.describe('monthly review', () => {
     await expect(page.locator('.month-card h3')).toHaveText(['2026年10月']);
     await expect(page.locator('.recent-tickets [data-media-status="error"]')).toHaveCount(1);
     await expect(page.locator('.month-card').getByText('封面暂不可用')).toBeVisible();
+    const newer = sampleItem('newer'), ok = imageFixture(314);
+    newer.fields.title = '可读取的预览'; newer.fields.showtime = ''; newer.createdAt = ticket.createdAt + 1000;
+    newer.media.original = ok.asset;
+    await servePoster(page, ok);
+    api.data.get('a')!.tickets.push(newer); api.revision++;
+    await expect(page.locator('.month-photo').first().locator('img')).toBeVisible();
+    await expect(page.locator('.month-photo').nth(1).locator('[data-media-status="error"]')).toHaveCount(1);
+    await expect(page.locator('.month-card').getByText('封面暂不可用')).toBeVisible();
     await expect(page.locator('.month-card button,.recent-tickets button')).toHaveCount(0);
     await page.locator('.month-card').click();
     await page.getByRole('searchbox').fill('无匹配');
     await expect(page.getByText('没有找到匹配的电影票', { exact: true })).toBeVisible();
-    await expect(page.locator('.collection-count')).toHaveText('1 张');
+    await expect(page.locator('.collection-count')).toHaveText('2 张');
     await page.getByRole('button', { name: '清除搜索' }).click();
-    await page.locator('.ticket-card').getByRole('link').click();
+    await page.locator('.ticket-card').filter({ hasText: ticket.fields.title }).getByRole('link').click();
     await expect(page.getByRole('heading', { name: ticket.fields.title, exact: true })).toBeVisible();
   });
 
@@ -1666,6 +1674,9 @@ test('a verified but undecodable poster keeps the original visible', async ({ pa
   await expect(page.getByText(/海报不可用，已回退原票：图片无法解码/)).toBeVisible();
   const image = page.locator('.detail-layout > div:first-child > .ticket-media img');
   await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(ticket.media.original.width);
+  await page.goto('/mine');
+  await expect(page.locator('.month-card').getByText('海报暂不可用，已改用原票')).toBeVisible();
+
 });
 
 test('initial preference failure is recoverable without guessing a cover', async ({ page }) => {
