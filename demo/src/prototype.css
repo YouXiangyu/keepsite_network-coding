@@ -27,18 +27,27 @@
 .month-photo { position: absolute; inset: 7% 15% 5% 6%; z-index: 1; padding: 6px 6px 22px; background: #fff; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 4px 14px #2021241a; transform: rotate(-4deg); }
 .month-photo:nth-child(2) { inset: 3% 5% 9% 18%; z-index: 0; transform: rotate(5deg); }
 .month-photo .ticket-media, .month-photo .ticket-image { height: 100%; min-height: 0; aspect-ratio: auto; border-radius: 2px; }
-.month-photo .media-availability, .month-photo .image-unavailable { display: none; }
+.month-photo .poster-fallback-note, .month-photo .media-availability, .month-photo .image-unavailable { display: none; }
 .month-cover-error { display: none; }
 .month-card:has(.month-photo:first-child [data-media-status='error']) .month-cover-error { display: block; color: var(--muted); font-size: 13px; }
 .month-card h3 { margin: 10px 0 2px; font-size: 15px; font-weight: 600; }
 .month-card > p { margin: 0; color: var(--muted); font-size: 13px; }
-.mine-settings { display: grid; max-width: 720px; margin-top: 40px; border: 1px solid var(--line); border-radius: var(--radius-panel); overflow: hidden; background: #fff; }
-.mine-settings > :is(a, button) { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 0 18px; border: 0; background: transparent; color: var(--ink); font-size: 15px; text-align: left; }
-.mine-settings > * + * { border-top: 1px solid var(--line); }
+.mine-account { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px; padding: 20px clamp(16px, 2.5vw, 32px); border: 1px solid var(--line); border-radius: var(--radius-panel); }
+.mine-account .profile-summary { margin: 0; }
+.mine-account .profile-avatar { background: #eaf0eb; color: #405548; }
+.mine-account .profile-stats { margin-top: 6px; font-size: 13px; }
+.mine-settings { display: flex; gap: 8px; }
+.mine-settings > :is(a, button) { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 48px; padding: 8px 14px; font-size: 14px; border: 1px solid var(--line); border-radius: var(--radius-control); background: white; }
 .mine-settings > :is(a, button):hover { background: var(--soft); }
-.mine-settings span { flex: 1; }
-.mine-settings svg:last-child { color: var(--muted); }
 .mine-settings > button { display: none; color: #a6343c; }
+.cover-controls label { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.cover-controls select { min-height: 44px; min-width: 0; padding: 6px 10px; border: 1px solid #c9ccd2; border-radius: var(--radius-control); background-color: white; color: var(--ink); }
+.device-panels > .cover-controls { grid-column: 1 / -1; }
+@media (min-width: 761px) {
+  .cover-controls { display: grid; grid-template-columns: 1fr auto; column-gap: 20px; }
+  .cover-controls label { grid-area: 1 / 2 / span 2; }
+  .cover-controls > p { margin-bottom: 0; }
+}
 @media (min-width: 761px) and (max-width: 1100px) { .keepsite-shell .app-header { gap: 16px; padding-inline: 20px; } .app-header nav { gap: 2px; } .app-header nav a { padding-inline: 8px; font-size: 14px; } }
 @media (max-width: 760px) {
   .keepsite-shell .app-header nav .desktop-devices { display: none; }
@@ -48,8 +57,12 @@
   .recent-tickets { gap: 12px; }
   .recent-tickets > li { flex-basis: 120px; }
   .month-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }
-  .mine-settings { max-width: none; }
+  .mine-account { display: grid; gap: 14px; padding: 16px 12px 12px; }
+  .mine-account .profile-summary { gap: 12px; }
+  .mine-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .mine-settings > :is(a, button) { flex-direction: column; gap: 5px; min-height: 60px; padding: 6px 2px; font-size: 12px; text-align: center; }
   .mine-settings > button { display: flex; }
+  .mine-section { margin: 22px 0; }
 }
 .app-header { min-height: 88px; border-bottom: 1px solid var(--line); padding: 18px max(24px, calc((100vw - 1320px) / 2)); display: flex; align-items: center; gap: 48px; background: #fff; }
 .app-header nav { display: flex; gap: 12px; }
@@ -80,7 +93,12 @@ h1 { font-size: clamp(28px, 3.2vw, 36px); font-weight: 700; line-height: 1.25; l
 .ticket-card { grid-row-end: span var(--ticket-rows, 1); min-width: 0; }
 .ticket-card > a { display: flow-root; padding-bottom: 12px; border-radius: var(--radius-image); }
 .ticket-card:hover .ticket-image img { opacity: .92; }
-.ticket-image { background: var(--soft); overflow: hidden; aspect-ratio: 4 / 5; display: grid; place-items: center; }
+.ticket-image { position: relative; background: var(--soft); overflow: hidden; aspect-ratio: 4 / 5; display: grid; place-items: center; }
+.cover-loading { position: absolute; inset: auto 8px 8px auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; background: #fffffff2; color: #36443a; border-radius: 8px; font-size: 12px; }
+.cover-loading::before { content: ''; width: 10px; height: 10px; border: 2px solid #acb8ae; border-top-color: #405548; border-radius: 50%; }
+@media (prefers-reduced-motion: no-preference) { .cover-loading::before { animation: cover-spin .9s linear infinite; } }
+@keyframes cover-spin { to { transform: rotate(1turn); } }
+.month-photo .cover-loading { display: none; }
 .ticket-card .ticket-image { aspect-ratio: var(--media-ratio, 4 / 5); max-height: 480px; border-radius: var(--radius-image); }
 .ticket-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .image-unavailable { text-align: center; padding: 16px; color: var(--muted); }
