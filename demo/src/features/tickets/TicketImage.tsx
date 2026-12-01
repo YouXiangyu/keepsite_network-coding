@@ -5,31 +5,55 @@ import { useMedia } from '../../MediaProvider';
 export default function TicketImage({ media, fallback, title, retry = true }: { media?: MediaRef; fallback?: MediaRef; title: string; retry?: boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [primaryDecodeFailure, setPrimaryDecodeFailure] = useState('');
-  const [fallbackDecodeFailure, setFallbackDecodeFailure] = useState('');
-  const primary = useMedia(media, visible);
-  const primaryFailed = !!media && (primary.status === 'error' || !!primary.url && primaryDecodeFailure === primary.url);
-  const useFallback = primaryFailed && !!fallback && fallback.sha256 !== media?.sha256;
-  const original = useMedia(useFallback ? fallback : undefined, visible);
-  const selected = useFallback ? fallback : media;
-  const image = useFallback ? original : primary;
-  const decodeFailed = !!image.url && (useFallback ? fallbackDecodeFailure : primaryDecodeFailure) === image.url;
-  const failed = image.status === 'error' || decodeFailed;
-  const retryImage = () => {
-    if (useFallback && failed) { setFallbackDecodeFailure(''); original.retry(); }
-    else { setPrimaryDecodeFailure(''); primary.retry(); }
-  };
-  const retryPoster = () => { setPrimaryDecodeFailure(''); primary.retry(); };
+  const originalRef = fallback ?? media;
+  const posterRef = fallback && fallback.sha256 !== media?.sha256 ? media : undefined;
+  const poster = useMedia(posterRef, visible);
+  const [decodedPoster, setDecodedPoster] = useState({ url: '', ok: false });
+  const [originalShown, setOriginalShown] = useState('');
+  const [originalDecodeFailure, setOriginalDecodeFailure] = useState('');
+  const posterReady = !!posterRef && !!poster.url && decodedPoster.url === poster.url && decodedPoster.ok;
+  const posterFailed = !!posterRef && (poster.status === 'error' || !!poster.url && decodedPoster.url === poster.url && !decodedPoster.ok);
+  const keepOriginal = !!originalRef && originalShown === originalRef.sha256;
+  const original = useMedia(originalRef, visible && (!posterRef || posterFailed || keepOriginal && !posterReady));
+  const showingOriginal = !posterRef || posterFailed || keepOriginal && !posterReady;
+  const image = showingOriginal ? original : poster;
+  const imageUrl = showingOriginal ? original.url : posterReady ? poster.url : undefined;
+  const failed = image.status === 'error' || showingOriginal && !!imageUrl && imageUrl === originalDecodeFailure;
+  const ratio = keepOriginal || posterFailed ? originalRef : media;
+
+  useEffect(() => {
+    if (!posterRef || !poster.url) return;
+    const url = poster.url;
+    const candidate = new Image();
+    let active = true;
+    candidate.src = url;
+    void candidate.decode().then(
+      () => { if (active) setDecodedPoster({ url, ok: true }); },
+      () => { if (active) setDecodedPoster({ url, ok: false }); },
+    );
+    return () => { active = false; candidate.removeAttribute('src'); };
+  }, [posterRef?.sha256, poster.url]);
+
   useEffect(() => {
     if (!container.current) return;
     const observer = new IntersectionObserver(entries => setVisible(entries.some(entry => entry.isIntersecting)), { rootMargin: '200px' });
     observer.observe(container.current);
     return () => observer.disconnect();
   }, []);
-  const message = !selected ? '正在读取封面设置…' : decodeFailed ? '图片无法解码' : image.message;
-  return <div className="ticket-media" data-media-status={failed ? 'error' : image.status} style={{ '--media-ratio': selected ? `${selected.width} / ${selected.height}` : '3 / 4' } as CSSProperties}><div ref={container} className="ticket-image">{selected && image.url && !decodeFailed
-    ? <img key={image.url} src={image.url} alt={title || '电影票原图'} onError={() => (useFallback ? setFallbackDecodeFailure : setPrimaryDecodeFailure)(image.url!)} />
-    : <div className="image-unavailable" role="status"><p>{!selected ? message : failed ? message : '正在准备图片…'}</p>{retry && failed && <button className="secondary-button" onClick={retryImage}>重试图片</button>}</div>}</div>
+  const message = !media ? '正在读取封面设置…' : failed && image.status !== 'error' ? '图片无法解码' : image.message;
+  return <div className="ticket-media" data-media-status={failed ? 'error' : image.status}
+    style={{ '--media-ratio': ratio ? `${ratio.width} / ${ratio.height}` : '3 / 4' } as CSSProperties}>
+    <div ref={container} className="ticket-image">{media && imageUrl && !failed
+      ? <img src={imageUrl} alt={title || '电影票原图'}
+          onLoad={() => { if (showingOriginal && originalRef) setOriginalShown(originalRef.sha256); }}
+          onError={() => showingOriginal ? setOriginalDecodeFailure(imageUrl) : setDecodedPoster({ url: imageUrl, ok: false })} />
+      : <div className="image-unavailable" role="status"><p>{!media || failed ? message : '正在准备图片…'}</p>
+          {retry && failed && <button className="secondary-button" onClick={image.retry}>重试图片</button>}</div>}
+      {posterRef && showingOriginal && imageUrl && !failed && !posterFailed &&
+        <span className="cover-loading" role="status">正在加载海报</span>}
+    </div>
     <p className="media-availability" role="status">{message}</p>
-    {useFallback && <p role="status">海报不可用，已回退原票：{primary.status === 'error' ? primary.message : '图片无法解码'}{retry && <button className="text-button" onClick={retryPoster}>重试海报</button>}</p>}</div>;
+    {posterFailed && <p className="poster-fallback-note" role="status">海报不可用，已回退原票：{poster.status === 'error' ? poster.message : '图片无法解码'}
+      {retry && <button className="text-button" onClick={poster.retry}>重试海报</button>}</p>}
+  </div>;
 }

@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { sampleItem, media, pngHash, otherHash, otherPng, imageFixture, posterSource } from '../tests/web-fixtures.mjs';
 const password = 'abcdefgh';
@@ -327,13 +328,21 @@ test.describe('monthly review', () => {
     await expect(page.locator('.month-card h3')).toHaveText(['2026年10月']);
     await expect(page.locator('.recent-tickets [data-media-status="error"]')).toHaveCount(1);
     await expect(page.locator('.month-card').getByText('封面暂不可用')).toBeVisible();
+    const newer = sampleItem('newer'), ok = imageFixture(314);
+    newer.fields.title = '可读取的预览'; newer.fields.showtime = ''; newer.createdAt = ticket.createdAt + 1000;
+    newer.media.original = ok.asset;
+    await servePoster(page, ok);
+    api.data.get('a')!.tickets.push(newer); api.revision++;
+    await expect(page.locator('.month-photo').first().locator('img')).toBeVisible();
+    await expect(page.locator('.month-photo').nth(1).locator('[data-media-status="error"]')).toHaveCount(1);
+    await expect(page.locator('.month-card').getByText('封面暂不可用')).toBeVisible();
     await expect(page.locator('.month-card button,.recent-tickets button')).toHaveCount(0);
     await page.locator('.month-card').click();
     await page.getByRole('searchbox').fill('无匹配');
     await expect(page.getByText('没有找到匹配的电影票', { exact: true })).toBeVisible();
-    await expect(page.locator('.collection-count')).toHaveText('1 张');
+    await expect(page.locator('.collection-count')).toHaveText('2 张');
     await page.getByRole('button', { name: '清除搜索' }).click();
-    await page.locator('.ticket-card').getByRole('link').click();
+    await page.locator('.ticket-card').filter({ hasText: ticket.fields.title }).getByRole('link').click();
     await expect(page.getByRole('heading', { name: ticket.fields.title, exact: true })).toBeVisible();
   });
 
@@ -531,7 +540,7 @@ test('online page controls and observed transport totals fit all supported viewp
     await page.setViewportSize({ width, height: 900 }); await page.getByLabel('本页启用 P2P 加速').focus();
     await expect(page.getByLabel('本页启用 P2P 加速')).toBeFocused(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.locator('.peer-toggle').evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
-    if (width > 1100) expect(await page.locator('.device-panels').evaluate(element => { const [cloud, cache] = [...element.querySelectorAll(':scope > .status-panel:not(.account-methods):not(.tmdb-credits):not(.device-peer-panel)')].map(child => child.getBoundingClientRect()); const peers = element.querySelector('.device-peer-panel')!.getBoundingClientRect(); return peers.top >= Math.max(cloud.bottom, cache.bottom) && peers.width > cloud.width * 1.8; })).toBe(true);
+    if (width > 1100) expect(await page.locator('.device-panels').evaluate(element => { const [cloud, cache] = [...element.querySelectorAll(':scope > .status-panel:not(.cover-controls):not(.account-methods):not(.tmdb-credits):not(.device-peer-panel)')].map(child => child.getBoundingClientRect()); const peers = element.querySelector('.device-peer-panel')!.getBoundingClientRect(); return peers.top >= Math.max(cloud.bottom, cache.bottom) && peers.width > cloud.width * 1.8; })).toBe(true);
     await page.screenshot({ path: info.outputPath(`devices-${width}.png`), fullPage: true });
   }
   await page.evaluate(() => { document.documentElement.style.zoom = '200%'; });
@@ -1154,10 +1163,19 @@ test('old posters stay while processing and fall back on no-match or failure', a
     const bytes = await (await fetch((image as HTMLImageElement).src)).arrayBuffer();
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('');
   });
-  const ticket = sampleItem(); ticket.media.poster = { ...oldPoster.asset, source: posterSource('Old_poster.png') }; ticket.processing.status = 'queued'; api.data.set('a', { tickets: [ticket] });
-  // WebSocket pushes each update; keep real time for asynchronous IndexedDB work.
-  await servePoster(page, oldPoster); await servePoster(page, nextPoster); await page.goto('/tickets/item-1');
-  await expect(page.locator('.ticket-image img').first()).toBeVisible(); const oldUrl = await page.locator('.ticket-image img').first().getAttribute('src');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await servePoster(page, oldPoster); await servePoster(page, nextPoster);
+  await page.goto('/tickets/new');
+  await page.getByLabel('选择原票照片').setInputFiles({ name: 'transition.png', mimeType: 'image/png', buffer: png });
+  await page.getByLabel('片名').fill('海报切换验收');
+  await page.getByRole('button', { name: '保存电影票', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '海报切换验收' })).toBeVisible();
+  await expect.poll(coverHash).toBe(pngHash);
+  const ticket = api.data.get('a')!.tickets.find(item => item.fields.title === '海报切换验收')!;
+  ticket.media.poster = { ...oldPoster.asset, source: posterSource('Old_poster.png') };
+  ticket.processing.status = 'queued'; ticket.version++; api.revision++;
+  await expect.poll(coverHash).toBe(oldPoster.asset.sha256);
+  const oldUrl = await page.locator('.ticket-image img').first().getAttribute('src');
   ticket.processing.status = 'poster'; ticket.version++; api.revision++;
   await expect(page.getByText('正在查找海报', { exact: true })).toBeVisible(); await expect(page.locator('.ticket-image img').first()).toHaveAttribute('src', oldUrl!);
   ticket.media.poster = null; ticket.processing.status = 'no_match'; ticket.version++; api.revision++;
@@ -1172,9 +1190,19 @@ test('old posters stay while processing and fall back on no-match or failure', a
   await page.getByRole('button', { name: '重试处理', exact: true }).click();
   await expect(page.getByText('等待处理', { exact: true })).toBeVisible();
   await expect(page.locator('.ticket-image img').first()).toHaveAttribute('src', originalUrl!);
+  let releasePoster!: () => void;
+  const waitingForPoster = new Promise<void>(resolve => { releasePoster = resolve; });
+  await page.route('**/api/media/' + nextPoster.asset.sha256, async route => {
+    await waitingForPoster;
+    await route.fallback();
+  });
   ticket.media.poster = { ...nextPoster.asset, source: { ...posterSource('New_poster.png'), author: '合成作者 <b>纯文本</b>' } };
   ticket.processing.status = 'ready'; ticket.version++; api.revision++;
   await expect(page.getByText('处理完成', { exact: true })).toBeVisible();
+  await expect(page.locator('.detail-layout > div:first-child > .ticket-media img')).toHaveAttribute('src', originalUrl!);
+  await expect(page.getByText('正在加载海报', { exact: true })).toBeVisible();
+  expect(await page.locator('.cover-loading').evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('none');
+  releasePoster();
   await expect(page.locator('.ticket-image img').first()).not.toHaveAttribute('src', oldUrl!);
   await expect(page.locator('.ticket-image img').first()).not.toHaveAttribute('src', originalUrl!);
   await expect(page.locator('.ticket-image img').first()).toHaveAttribute('src', /^blob:/);
@@ -1600,6 +1628,24 @@ test('unavailable poster falls back to original and retains failure feedback', a
   await expect(page.locator('.ticket-image img').first()).toBeVisible();
 });
 
+
+test('a verified but undecodable poster keeps the original visible', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const ticket = sampleItem();
+  const bytes = Buffer.from('fixture with valid transport metadata but no image pixels');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const asset = { ...media(), assetId: sha256, sha256, url: '/api/media/' + sha256, size: bytes.length };
+  ticket.media.poster = { ...asset, source: posterSource() };
+  api.data.set('a', { tickets: [ticket] });
+  await servePoster(page, { asset, bytes });
+  await page.goto('/tickets/item-1');
+  await expect(page.getByText(/海报不可用，已回退原票：图片无法解码/)).toBeVisible();
+  const image = page.locator('.detail-layout > div:first-child > .ticket-media img');
+  await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(ticket.media.original.width);
+  await page.goto('/mine');
+  await expect(page.locator('.month-card').getByText('海报暂不可用，已改用原票')).toBeVisible();
+
+});
 
 test('initial preference failure is recoverable without guessing a cover', async ({ page }) => {
   const api = await mockApi(page, { user: 'a' });
