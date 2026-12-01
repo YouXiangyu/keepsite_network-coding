@@ -97,6 +97,7 @@ interface AppController : Closeable {
     fun confirmPassword(email: String, code: String, password: String)
     fun startGoogle(openBrowser: (String) -> Unit)
     fun handleGoogleCallback(uri: Uri)
+    fun refreshCoverPreference()
     fun setCoverPreference(value: String)
     fun refreshAccountMethods()
     fun addAccountPassword(action: String, email: String, password: String, code: String = "")

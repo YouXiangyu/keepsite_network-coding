@@ -43,14 +43,15 @@ class AppRepository(context: Context) : AppController {
     private var accountId: String? = null
     private var draft: Draft? = null
     private val syncing = AtomicBoolean()
-    private val checkingCover = AtomicBoolean()
+    private var pendingCoverRead: Triple<Long, String, Long>? = null
+    private var confirmedSessionEpoch: Long? = null
     private val coverWorker = Executors.newSingleThreadExecutor()
     private var coverGeneration = 0L
     private var coverWriting = false
     private val coverRefresh = object : Runnable {
         override fun run() {
             if (!foreground || closed) return
-            scheduleCoverRead()
+            refreshCoverPreference()
             main.postDelayed(this, 15_000)
         }
     }
@@ -122,7 +123,7 @@ class AppRepository(context: Context) : AppController {
             }
         }
         main.removeCallbacks(coverRefresh)
-        if (foreground) { refresh(); main.post(coverRefresh) }
+        if (foreground) { refresh(); main.postDelayed(coverRefresh, 15_000) }
     }
     private fun stopNetwork() {
         peer?.close(); peer = null; events?.close(); events = null
@@ -131,7 +132,7 @@ class AppRepository(context: Context) : AppController {
         stopNetwork(); mediaJobs.forEach(MediaJob::close)
         cacheSubscription?.close(); cacheSubscription = null; cache?.close(); cache = null
         sync = null; accountId = null; draft = null; pending.clear()
-        coverGeneration++; coverWriting = false
+        coverGeneration++; coverWriting = false; confirmedSessionEpoch = null
     }
     private fun expire(expected: Long) {
         synchronized(lock) {
@@ -167,8 +168,12 @@ class AppRepository(context: Context) : AppController {
                 }
             }
             api.session = session
+            confirmedSessionEpoch = expected
             publish { it.copy(session = session, error = "") }
-            if (session.authenticated && foreground && events == null) startNetwork(expected)
+            if (session.authenticated && foreground) {
+                refreshCoverPreference()
+                if (events == null) startNetwork(expected)
+            }
         }
     }
     private fun startNetwork(expected: Long) {
@@ -205,7 +210,6 @@ class AppRepository(context: Context) : AppController {
             ready = true, cursor = value.cursor, capabilities = value.capabilities, error = "") }
         events?.align(value.serverId)
         cache?.refresh()
-        scheduleCoverRead()
     }
     private fun authAction(label: String, path: String, body: JSONObject, success: String, submission: AuthSubmission? = null) = run(label) { expected ->
         api.json(path, "POST", body, false); guard(expected); publish { it.copy(message = success, completedAuth = submission) }
@@ -226,14 +230,19 @@ class AppRepository(context: Context) : AppController {
     private fun checkedCoverPreference(value: JSONObject): String =
         Wire.text(value, "coverPreference").also { if (it !in setOf("poster", "original")) Wire.invalid() }
 
-    private fun scheduleCoverRead() {
+    override fun refreshCoverPreference() {
         val scope = synchronized(lock) {
             val user = state.session?.userId ?: return
-            if (closed || !foreground || coverWriting || !checkingCover.compareAndSet(false, true)) return
-            Triple(api.epoch(), user, coverGeneration)
+            val epoch = api.epoch()
+            if (closed || !foreground || coverWriting || confirmedSessionEpoch != epoch) return
+            val read = Triple(epoch, user, coverGeneration)
+            if (pendingCoverRead == read) return
+            pendingCoverRead = read
+            read
         }
         val (expected, user, generation) = scope
         fun valid() = foreground && state.session?.userId == user && coverGeneration == generation && !coverWriting
+        fun finished() = synchronized(lock) { if (pendingCoverRead == scope) pendingCoverRead = null }
         try {
             coverWorker.execute {
                 try {
@@ -246,14 +255,15 @@ class AppRepository(context: Context) : AppController {
                     synchronized(lock) {
                         if (current(expected) && valid()) {
                             if (failure is ApiFailure && failure.status == 401) {
-                                expire(expected)
-                                actionScope.remove()
+                                run(expected = expected, allowed = ::valid) {
+                                    synchronized(lock) { if (valid()) expire(expected) }
+                                }
                             } else publish(expected) { it.copy(coverPreferenceError = failure.message ?: "封面设置读取失败") }
                         }
                     }
-                } finally { checkingCover.set(false) }
+                } finally { finished() }
             }
-        } catch (_: java.util.concurrent.RejectedExecutionException) { checkingCover.set(false) }
+        } catch (_: java.util.concurrent.RejectedExecutionException) { finished() }
     }
 
     override fun setCoverPreference(value: String) = run("正在保存封面设置") { expected ->

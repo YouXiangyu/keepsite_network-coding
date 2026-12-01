@@ -1,5 +1,6 @@
 """Schema-3 ticket contracts, authorization, persistence and failure boundaries."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import sqlite3
 import uuid
 
@@ -426,7 +427,8 @@ def test_operation_status_reads_persistent_fact_without_mutating_state(tmp_path)
             assert db.execute("SELECT COUNT(*) FROM operations").fetchone()[0] == 1
 
 
-def test_account_cover_preference(client):
+def test_account_cover_preference(workspace):
+    client, app = workspace
     path = "/api/account/cover-preference"
     assert client.get(path).json() == {"coverPreference": "poster"}
     assert client.put(path, headers=WRITE_HEADERS, json={"coverPreference": "original"}).json() == {"coverPreference": "original"}
@@ -437,5 +439,9 @@ def test_account_cover_preference(client):
     assert client.get(path).json() == {"coverPreference": "poster"}
     signed_in(client, "alice")
     assert client.get(path).json() == {"coverPreference": "original"}
-    assert client.put(path, headers=WRITE_HEADERS, json={"coverPreference": "poster"}).status_code == 200
+    with closing(TestClient(app, base_url=ORIGIN)) as native:
+        signed_in(native)
+        headers = {**WRITE_HEADERS, "X-Keepsite-Client": "android"}
+        assert native.get(path, headers=headers).json() == {"coverPreference": "original"}
+        assert native.put(path, headers=headers, json={"coverPreference": "poster"}).status_code == 200
     assert client.get(path).json() == {"coverPreference": "poster"}

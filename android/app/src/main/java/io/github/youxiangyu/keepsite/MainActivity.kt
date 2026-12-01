@@ -271,7 +271,7 @@ class MainActivity : AppCompatActivity() {
                 !authenticated -> authScreen(state.session!!)
                 state.coverPreference == null && model.route in listOf("library", "month", "mine", "detail") -> scrollColumn().apply {
                     add(label(state.coverPreferenceError.ifBlank { "正在读取封面设置…" }), Space.L)
-                    if (state.coverPreferenceError.isNotBlank()) add(action("重试封面设置", clicked = controller::refresh), Space.M)
+                    if (state.coverPreferenceError.isNotBlank()) add(action("重试封面设置", clicked = controller::refreshCoverPreference), Space.M)
                 }
                 model.route == "editor" -> editorScreen(state)
                 model.route == "detail" -> detailScreen(state)
@@ -811,7 +811,7 @@ class MainActivity : AppCompatActivity() {
             val preference = state.coverPreference
             if (preference == null) {
                 add(label(state.coverPreferenceError.ifBlank { "正在读取封面设置…" }), Space.M)
-                add(action("读取封面设置", clicked = controller::refresh), Space.M)
+                add(action("读取封面设置", clicked = controller::refreshCoverPreference), Space.M)
             } else {
                 add(label(if (preference == "poster") "当前：展示电影海报" else "当前：仅展示原票照片"), Space.M)
                 add(action(if (preference == "poster") "切换为仅展示原票照片" else "切换为展示电影海报") {

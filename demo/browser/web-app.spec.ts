@@ -1575,11 +1575,19 @@ test('cover preference waits for confirmation and original mode survives late po
   });
   await expect(page.locator('.ticket-image img').first()).toBeVisible();
   await expect.poll(hash).toBe(pngHash);
+  ticket.fields.title = '已收到新海报';
   ticket.media.poster = { ...next.asset, source: posterSource() }; ticket.version++; api.revision++;
+  await expect(page.getByRole('heading', { name: '已收到新海报' })).toBeVisible();
   await expect.poll(hash).toBe(pngHash);
   await page.reload();
   await expect(page.locator('.ticket-image img').first()).toBeVisible();
   await expect.poll(hash).toBe(pngHash);
+  const originalUrl = await page.locator('.ticket-image img').first().getAttribute('src');
+  api.coverPreferences.set('a', 'poster');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('.detail-layout > div:first-child > .ticket-media img')).not.toHaveAttribute('src', originalUrl!);
+  await expect(page.locator('.detail-layout > div:first-child > .ticket-media img')).toBeVisible();
+  await expect.poll(hash).toBe(next.asset.sha256);
 });
 
 test('unavailable poster falls back to original and retains failure feedback', async ({ page }) => {
@@ -1598,10 +1606,14 @@ test('initial preference failure is recoverable without guessing a cover', async
   const ticket = sampleItem(), poster = imageFixture(243);
   ticket.media.poster = { ...poster.asset, source: posterSource() };
   api.data.set('a', { tickets: [ticket] }); await servePoster(page, poster);
-  await page.route('**/api/account/cover-preference', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"设置暂不可用"}' }), { times: 1 });
+  let unavailable = true;
+  await page.route('**/api/account/cover-preference', route => unavailable
+    ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"设置暂不可用"}' })
+    : route.fallback());
   await page.goto('/tickets/item-1');
   await expect(page.getByText(/封面设置读取失败/)).toBeVisible();
   await expect(page.locator('.ticket-image img')).toHaveCount(0);
+  unavailable = false;
   await page.getByRole('button', { name: '重试封面设置' }).click();
   await expect(page.locator('.ticket-image img').first()).toBeVisible();
 });
