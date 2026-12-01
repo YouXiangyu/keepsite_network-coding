@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { addAccountPassword, errorMessage, getAccountMethods, resendCode, startAccountGoogle, type AccountMethods as Methods } from '../api';
 
-export default function AccountMethods({ emailEnabled, googleEnabled }: { emailEnabled: boolean; googleEnabled: boolean }) {
+export default function AccountMethods({ emailEnabled, googleEnabled, guest }: { emailEnabled: boolean; googleEnabled: boolean; guest: boolean }) {
   const [methods, setMethods] = useState<Methods | null>(null);
   const [mode, setMode] = useState<'register' | 'confirm' | 'link'>('register');
   const [email, setEmail] = useState('');
@@ -35,6 +35,7 @@ export default function AccountMethods({ emailEnabled, googleEnabled }: { emailE
       if (!live.current) return;
       setPassword('');
       if ('verificationRequired' in result) { setEmail(result.email); setEmailLocked(true); setMode('confirm'); setNotice('请查收验证邮件，再输入验证码和刚设置的密码。'); }
+      else if (guest) { window.location.replace('/login?guest_registered=1'); }
       else { setMethods(result); setCode(''); setNotice('邮箱密码登录方式已添加，可使用任一已绑定方式登录这个票夹。'); }
     } catch (error) { if (live.current) setError(errorMessage(error)); }
     finally { if (live.current) setBusy(false); }

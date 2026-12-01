@@ -45,6 +45,7 @@ data class Ticket(
 data class Session(
     val userId: String? = null, val email: String = "", val name: String = "", val csrfToken: String = "",
     val configured: Boolean = false, val emailEnabled: Boolean = false, val googleEnabled: Boolean = false,
+    val guestExpiresAt: Long? = null,
 ) { val authenticated get() = userId != null }
 
 data class Capabilities(val processing: Boolean, val cloudStorage: Boolean, val processingReason: String?)
@@ -82,6 +83,7 @@ interface AppController : Closeable {
     fun subscribe(listener: (AppState) -> Unit): Closeable
     fun setForeground(foreground: Boolean)
     fun refresh()
+    fun startGuest()
     fun login(email: String, password: String)
     fun register(submission: AuthSubmission, password: String)
     fun confirmEmail(email: String, code: String)

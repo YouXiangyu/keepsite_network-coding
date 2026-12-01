@@ -82,7 +82,7 @@ class AccountAuth:
         session = self.auth.session(sid)
         if session is None:
             raise AuthError(401, '请先登录。', 'authentication_required')
-        if recent:
+        if recent and 'guestExpiresAt' not in session['user']:
             with self.auth.db() as db:
                 row = db.execute('SELECT created FROM sessions WHERE sid_hash=?', (hashed(sid),)).fetchone()
             if row is None or self.auth.clock() - row['created'] > OAUTH_SECONDS:
@@ -116,11 +116,19 @@ class AccountAuth:
                     or db.execute('SELECT 1 FROM sessions WHERE json_extract(user_json,\'$.id\')=? LIMIT 1', (principal,)).fetchone()):
                 raise AuthError(409, '此登录方式已有独立账户，无法合并；原有数据保持不变。', 'identity_in_use')
             db.execute('INSERT OR IGNORE INTO account_identities VALUES (?,?,?,?)', (principal, owner, method, email))
+            guest = db.execute('DELETE FROM guest_accounts WHERE account_id=? AND sid_hash=?',
+                               (owner, sid_hash)).rowcount
+            if guest:
+                profile = {**candidate, 'id': owner}
+                db.execute('INSERT INTO account_profiles VALUES (?,?)', (owner, json.dumps(profile)))
+                db.execute('DELETE FROM sessions WHERE sid_hash=?', (sid_hash,))
             if flow_hash:
                 db.execute("UPDATE account_oauth SET phase='consumed',candidate=NULL,ticket_hash=NULL WHERE flow_hash=?", (flow_hash,))
             if method == 'password':
                 db.execute('DELETE FROM account_password_pending WHERE sid_hash=?', (sid_hash,))
             db.commit()
+        if guest:
+            self.auth._notify_revoked(sid_hash)
         return self.methods(owner)
 
     def password_register(self, session, email, password):
