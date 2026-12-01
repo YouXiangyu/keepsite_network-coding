@@ -3,7 +3,7 @@
 OWNED_TABLES = (
     "ticket_processing", "processing_artifacts", "processing_jobs", "poster_sources",
     "tickets", "ticket_changes", "operations", "upload_receipts", "upload_intents",
-    "asset_grants", "sync_baselines",
+    "asset_grants", "sync_baselines", "account_preferences",
 )
 
 

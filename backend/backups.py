@@ -58,6 +58,7 @@ def _json(raw):
 def snapshot_account(store, user_id):
     with store.transaction() as db:
         user = dict(store.require_user(db, user_id))
+        preference = db.execute("SELECT cover_preference FROM account_preferences WHERE user_id=?", (user_id,)).fetchone()
         tickets = [dict(row) for row in db.execute("SELECT * FROM tickets WHERE user_id=? ORDER BY id", (user_id,))]
         operations = [dict(row) for row in db.execute("SELECT * FROM operations WHERE user_id=? ORDER BY id", (user_id,))]
         identifiers = {row[key] for row in tickets for key in ("original_asset_id", "poster_asset_id") if row[key]}
@@ -70,14 +71,17 @@ def snapshot_account(store, user_id):
             WHERE p.user_id=? AND t.deleted_at IS NULL AND t.input_version=j.input_version
             AND t.original_asset_id=j.original_asset_id AND j.status!='cancelled'""", (user_id,))]
     return {"schemaVersion": 3, "user": user, "tickets": tickets, "operations": operations, "assets": assets,
-            "posterSources": sources, "processingStates": processing}
+            "posterSources": sources, "processingStates": processing,
+            "coverPreference": preference[0] if preference else "poster"}
 
 
 def _validate(manifest, user_id):
     required = {"schemaVersion", "user", "tickets", "operations", "assets"}
     if (not isinstance(manifest, dict) or not required <= set(manifest)
-            or set(manifest) - required - {"posterSources", "processingStates"} or manifest["schemaVersion"] != 3):
+            or set(manifest) - required - {"posterSources", "processingStates", "coverPreference"} or manifest["schemaVersion"] != 3):
         raise BackupError("Unsupported backup format")
+    if manifest.get("coverPreference", "poster") not in ("poster", "original"):
+        raise BackupError("Invalid cover preference")
     user = manifest["user"]
     if set(user) != set(COLUMNS["users"].split(",")) or user["id"] != user_id or not isinstance(user_id, str) or not user_id or len(user_id) > 512:
         raise BackupError("Account ownership mismatch")
@@ -257,6 +261,7 @@ def restore_account_backup(archive: Path, destination: Path, *, user_id: str):
             store = Store(root, storage=storage)
             with store.transaction(True) as db:
                 _insert(db, "users", [manifest["user"]])
+                db.execute("INSERT INTO account_preferences VALUES (?,?)", (user_id, manifest.get("coverPreference", "poster")))
                 _insert(db, "assets", manifest["assets"])
                 db.executemany("INSERT INTO asset_grants VALUES (?,?)", ((user_id, identifier) for identifier in indexed["assets"]))
                 _insert(db, "tickets", manifest["tickets"])

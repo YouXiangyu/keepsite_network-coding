@@ -40,6 +40,11 @@ data class Ticket(
     val processingError: String?, val operationId: String,
 ) {
     val cover get() = poster ?: original
+    fun coverFor(preference: String?): MediaRef? = when (preference) {
+        "poster" -> cover
+        "original" -> original
+        else -> null
+    }
 }
 
 data class Session(
@@ -75,6 +80,8 @@ data class AppState(
     val accountMethods: AccountMethods? = null, val accountPasswordEmail: String? = null,
     /** Exact submission acknowledged by the server. */
     val completedAuth: AuthSubmission? = null,
+    val coverPreference: String? = null,
+    val coverPreferenceError: String = "",
 )
 
 /** UI calls are non-blocking. Listener/media callbacks are delivered on the main thread. */
@@ -92,6 +99,8 @@ interface AppController : Closeable {
     fun confirmPassword(email: String, code: String, password: String)
     fun startGoogle(openBrowser: (String) -> Unit)
     fun handleGoogleCallback(uri: Uri)
+    fun refreshCoverPreference()
+    fun setCoverPreference(value: String)
     fun refreshAccountMethods()
     fun addAccountPassword(action: String, email: String, password: String, code: String = "")
     fun linkGoogle(openBrowser: (String) -> Unit)
