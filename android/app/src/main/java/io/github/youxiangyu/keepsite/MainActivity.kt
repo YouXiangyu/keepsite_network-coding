@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private var adapter: TicketAdapter? = null
     private var libraryCount: TextView? = null
     private var libraryEmpty: TextView? = null
+    private var updateCoverNotice: ((AppState) -> Unit)? = null
     private var libraryDraft: Button? = null
     private var editorFields = listOf<EditText>()
     private var editorDate: Button? = null
@@ -172,6 +173,7 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onDestroy() { updateResults.close(); imageExecutor.shutdownNow(); super.onDestroy() }
     private fun releaseScreen() {
+        updateCoverNotice = null
         updatePanels.clear(); authInputs = emptyList()
         editorNoticePlacement?.close(); editorNoticePlacement = null; editorLayout = null
         adapter?.close(); adapter = null; media.forEach { it.close() }; media.clear()
@@ -242,7 +244,6 @@ class MainActivity : AppCompatActivity() {
         val key: Any = when {
             state.session == null -> "boot"
             !authenticated -> listOf("auth", model.authForm.mode, state.session.configured, state.session.emailEnabled, state.session.googleEnabled)
-            state.coverPreference == null && model.route in listOf("library", "month", "mine", "detail") -> listOf("cover-loading", model.route, state.coverPreferenceError)
             model.route == "editor" -> listOf("editor", state.draft?.operationId)
             model.route == "detail" -> listOf("detail", state.coverPreference, state.tickets.find { it.id == model.detailId })
             model.route == "mine" -> listOf("mine", state.session.name, state.session.email, state.ready, state.coverPreference,
@@ -269,10 +270,6 @@ class MainActivity : AppCompatActivity() {
                     addUpdatePanel(this)
                 }
                 !authenticated -> authScreen(state.session!!)
-                state.coverPreference == null && model.route in listOf("library", "month", "mine", "detail") -> scrollColumn().apply {
-                    add(label(state.coverPreferenceError.ifBlank { "正在读取封面设置…" }), Space.L)
-                    if (state.coverPreferenceError.isNotBlank()) add(action("重试封面设置", clicked = controller::refreshCoverPreference), Space.M)
-                }
                 model.route == "editor" -> editorScreen(state)
                 model.route == "detail" -> detailScreen(state)
                 model.route == "mine" -> mineScreen(state)
@@ -288,7 +285,8 @@ class MainActivity : AppCompatActivity() {
             updateEditor(state)
             if (revealEditorError) editorLayout?.revealNotice()
         }
-        if (model.route in listOf("library", "month") && authenticated && state.coverPreference != null) updateLibrary(state)
+        updateCoverNotice?.invoke(state)
+        if (model.route in listOf("library", "month") && authenticated) updateLibrary(state)
         updateInstallGuard(); considerUpdateInstall()
     }
     private fun navigationItem(title: String, route: String, clicked: () -> Unit): LinearLayout = column().apply {
@@ -413,6 +411,17 @@ class MainActivity : AppCompatActivity() {
         }
         body.add(label("登录后，你的电影票只在自己的账户中保存与管理。", Type.Caption, R.color.mv_muted).apply { gravity = Gravity.CENTER_HORIZONTAL }, Space.XL)
     }
+    private fun addCoverNotice(body: LinearLayout) {
+        val text = label("", Type.Caption, R.color.mv_muted)
+        val retry = action("重试封面设置", ButtonKind.Text, controller::refreshCoverPreference)
+        val notice = column().apply { add(text); addWrapped(retry) }
+        body.add(notice, Space.S)
+        updateCoverNotice = { state ->
+            notice.isVisible = state.coverPreference == null
+            text.text = state.coverPreferenceError.ifBlank { "正在读取封面设置…" }
+            retry.isVisible = state.coverPreferenceError.isNotBlank()
+        }
+    }
     private fun libraryScreen(month: String? = null) {
         val box = column().apply { setPadding(dp(Space.PAGE), dp(Space.S), dp(Space.PAGE), 0) }
         if (month != null) box.addWrapped(backAction("我的", "mine"))
@@ -421,6 +430,7 @@ class MainActivity : AppCompatActivity() {
         libraryCount = label("", color = R.color.mv_muted).apply { setPadding(0, 0, 0, dp(Space.XS)) }
         heading.addView(libraryCount); box.add(heading, if (month == null) 0 else Space.XS)
         if (month == null) libraryTools(box)
+        addCoverNotice(box)
         libraryEmpty = label("", color = R.color.mv_muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(Space.XXL), 0, dp(Space.L)) }.also(box::add)
         val grid = RecyclerView(this).apply { setPadding(0, dp(Space.L), 0, dp(Space.L)); clipToPadding = false; itemAnimator = null }
         val manager = StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL); grid.layoutManager = manager
@@ -524,7 +534,7 @@ class MainActivity : AppCompatActivity() {
             holder.title.text = ticket.fields.title.ifBlank { "待补充片名" }
             holder.image.contentDescription = "${holder.title.text}封面"
             val cover = ticket.coverFor(coverPreference)
-            (holder.image as TicketCoverView).setRatio(cover?.width ?: 3, cover?.height ?: 4)
+            if (cover == null) (holder.image as TicketCoverView).setRatio(3, 4)
             holder.date.text = ticket.fields.showtime.take(10).replace('-', '.').ifBlank { "日期待补充" }
             holder.meta.text = listOf(
                 if (ticket.processingStatus in listOf("ready", "not_started")) "" else Presentation.processing(ticket.processingStatus),
@@ -590,6 +600,7 @@ class MainActivity : AppCompatActivity() {
         val ticket = state.tickets.find { it.id == model.detailId }
         if (ticket == null) { body.add(label("这张电影票已不存在。", color = R.color.mv_muted), Space.XL); return }
         body.add(pageTitle(ticket.fields.title.ifBlank { "待补充片名" }), Space.XS)
+        addCoverNotice(body)
         picture(body, "电影封面", ticket.coverFor(state.coverPreference), fallback = ticket.original.takeIf { state.coverPreference == "poster" })
         infoPanel(body, "电影票信息", listOf("片名", "影院", "影厅", "座位", "放映时间").zip(ticket.fields.copy(showtime = ticket.fields.showtime.replace('T', ' ')).values()))
         val saved = infoPanel(body, "保存状态", listOfNotNull("自动处理" to Presentation.processing(ticket.processingStatus),
@@ -718,6 +729,7 @@ class MainActivity : AppCompatActivity() {
         }, Space.L)
         body.add(label("${state.tickets.size} 张电影票 · ${months.size} 个观影月份", Type.Label, R.color.mv_muted), Space.M)
 
+        addCoverNotice(body)
         if (state.tickets.isEmpty()) body.add(label(if (state.ready) "还没有电影票。录入后，这里会显示最近添加和按月回看。" else "正在同步票夹…", color = R.color.mv_muted), Space.XL)
         else {
             body.addWrapped(sectionLink("最近添加") { navigate("library") }, Space.L)
