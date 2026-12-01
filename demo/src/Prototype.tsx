@@ -38,6 +38,7 @@ export default function Prototype({ session }: { session: SignedInSession }) {
   const item = 'id' in route ? tickets.find(ticket => ticket.id === route.id) : undefined;
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [confirmGuestLogout, setConfirmGuestLogout] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const listContexts = useRef(new Map<string, ListContext>());
   const source = 'from' in route ? route.from : '/tickets';
@@ -56,6 +57,10 @@ export default function Prototype({ session }: { session: SignedInSession }) {
   useEffect(() => { setDeleting(false); setActionError(''); window.scrollTo(0, 0); heading.current?.focus({ preventScroll: true }); }, [path]);
   useEffect(() => { document.title = `${title} · keepsite`; }, [title]);
   const logout = async () => { setLogoutBusy(true); try { await signOut(window.location.origin); } catch (error) { if (alive.current) { setActionError(errorMessage(error)); setLogoutBusy(false); } } };
+  const requestLogout = () => {
+    if (session.user.guestExpiresAt) setConfirmGuestLogout(true);
+    else void logout();
+  };
   const remove = () => {
     if (!item) return;
     if (deleteOperation.current.id !== item.id) deleteOperation.current = { id: item.id, operationId: crypto.randomUUID() };
@@ -75,7 +80,7 @@ export default function Prototype({ session }: { session: SignedInSession }) {
     const initial = query.has('search') || query.has('sort') ? context : listContexts.current.get(context.path) ?? context;
     const monthTickets = route.type === 'month' ? collection.months.find(group => group.month === route.month)?.tickets ?? [] : tickets;
     content = <LibraryView key={path} tickets={monthTickets} month={route.type === 'month' ? route.month : undefined} initial={initial} remember={value => listContexts.current.set(value.path, value)} busy={busy} retry={retry} />;
-  } else if (route.type === 'mine') content = <MinePage user={session.user} collection={collection} logoutBusy={logoutBusy} onLogout={() => void logout()} />;
+  } else if (route.type === 'mine') content = <MinePage user={session.user} collection={collection} logoutBusy={logoutBusy} onLogout={requestLogout} />;
   else if (route.type === 'months') content = <section className="months-page"><Link to="/mine" className="back-link"><ArrowLeft size={18} />返回我的</Link><header className="page-heading"><h1>全部月份</h1><p>{collection.months.length} 个观影月份</p></header>{collection.months.length ? <MonthCards months={collection.months} /> : <div className="empty-state"><h2>还没有观影月份</h2><Link to="/tickets" className="text-link">查看票夹</Link></div>}</section>;
   else if (route.type === 'new' || route.type === 'edit') content = <>{back}<TicketEditor key={path.split('?')[0]} item={item} editId={route.type === 'edit' ? route.id : undefined} busy={busy} runMutation={runMutation} runReconciliation={runReconciliation} processingEnabled={!!capabilities?.processing} processingUnavailableReason={capabilities?.processingUnavailableReason ?? null} cancelTo={route.type === 'edit' ? detailPath(route.id, source) : '/tickets'} onSaved={id => navigate(detailPath(id, source))} /></>;
   else if (route.type === 'detail' && item) content = <>{back}<div className="detail-layout"><div><TicketImage media={selectCover(item, coverPreference)} fallback={coverPreference === 'poster' && item.media.poster ? item.media.original : undefined} title={item.fields.title} />{coverPreference === 'poster' && item.media.poster && <PosterAttribution source={item.media.poster.source} />}{coverPreference === 'poster' && item.media.poster && <details className="original-photo"><summary>查看原票照片</summary><TicketImage media={item.media.original} title="原票照片" /></details>}</div>
@@ -93,7 +98,7 @@ export default function Prototype({ session }: { session: SignedInSession }) {
         <Link to="/mine" current={mineActive}><UserCircle size={24} weight={mineActive ? 'fill' : 'regular'} />我的</Link>
         <Link to="/devices" className="desktop-devices" current={devicesActive}><Devices size={24} weight={devicesActive ? 'fill' : 'regular'} />账户与设备</Link>
       </nav>
-      <div className="account-actions"><span>{session.user.email}</span><button className="icon-button" aria-label="退出登录" disabled={logoutBusy} onClick={() => void logout()}><SignOut size={22} /></button></div></header>
+      <div className="account-actions"><span>{session.user.email}</span><button className="icon-button" aria-label="退出登录" disabled={logoutBusy} onClick={requestLogout}><SignOut size={22} /></button></div></header>
     <main className="workspace" id="main-content" aria-busy={busy}><div ref={heading} tabIndex={-1} className="page-focus-anchor" />
       {session.user.guestExpiresAt && <p className="status-note">游客票夹将于 {new Date(session.user.guestExpiresAt).toLocaleString()} 到期。
         <Link to="/devices">绑定邮箱或 Google 保留电影票</Link>。绑定后请重新登录。</p>}
@@ -102,7 +107,16 @@ export default function Prototype({ session }: { session: SignedInSession }) {
       {rebuilding && ready && <p className="status-note" role="status">正在重新校准票夹，当前页面和草稿仍保留。</p>}
       {coverSetting.preference === null && coverSetting.error && !devicesPage && <p className="form-error" role="alert">封面设置读取失败：{coverSetting.error} <button className="text-button" onClick={() => void coverSetting.refresh()}>重试封面设置</button></p>}
       {ready ? content : <p role="status">正在读取票夹…</p>}
-    </main><WebDialog title="删除这张电影票？" open={deleting} onOpenChange={value => { if (!busy) setDeleting(value); }}><p>删除后将撤销后续读取权限。云端对象按保留策略处理。</p>{actionError && <p className="form-error" role="alert">{actionError}</p>}<div className="action-row"><button className="danger-button" disabled={busy} onClick={remove}>{busy ? '正在删除…' : '确认删除'}</button><button className="secondary-button" disabled={busy} onClick={() => setDeleting(false)}>取消</button></div></WebDialog>
+    </main>
+    <WebDialog title="退出游客票夹？" open={confirmGuestLogout} onOpenChange={value => { if (!logoutBusy) setConfirmGuestLogout(value); }}>
+      <p>退出后无法找回未绑定的票夹。你可以取消退出，先在账户页绑定邮箱或 Google。</p>
+      {actionError && <p className="form-error" role="alert">{actionError}</p>}
+      <div className="action-row">
+        <button className="secondary-button" disabled={logoutBusy} onClick={() => setConfirmGuestLogout(false)}>取消退出</button>
+        <button className="danger-button" disabled={logoutBusy} onClick={() => void logout()}>确认退出游客票夹</button>
+      </div>
+    </WebDialog>
+    <WebDialog title="删除这张电影票？" open={deleting} onOpenChange={value => { if (!busy) setDeleting(value); }}><p>删除后将撤销后续读取权限。云端对象按保留策略处理。</p>{actionError && <p className="form-error" role="alert">{actionError}</p>}<div className="action-row"><button className="danger-button" disabled={busy} onClick={remove}>{busy ? '正在删除…' : '确认删除'}</button><button className="secondary-button" disabled={busy} onClick={() => setDeleting(false)}>取消</button></div></WebDialog>
   </div></MediaProvider></CoverContext.Provider>;
 }
 

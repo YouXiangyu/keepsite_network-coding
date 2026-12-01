@@ -1563,6 +1563,9 @@ test('guest opens an empty wallet, sees expiry and verifies an email to keep it'
   await page.getByRole('button', { name: '以游客身份体验' }).click();
   await expect(page.getByRole('heading', { name: '你的第一张电影票' })).toBeVisible();
   await expect(page.getByText(/游客票夹将于/)).toBeVisible();
+  await page.getByRole('button', { name: '退出登录' }).click();
+  await expect(page.getByRole('dialog')).toContainText('退出后无法找回未绑定的票夹');
+  await page.getByRole('button', { name: '取消退出' }).click();
   await page.getByRole('link', { name: '绑定邮箱或 Google 保留电影票' }).click();
   const accounts = page.getByRole('region', { name: '登录方式' });
   await accounts.getByLabel('邮箱', { exact: true }).fill('visitor@example.test');

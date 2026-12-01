@@ -853,7 +853,10 @@ class MainActivity : AppCompatActivity() {
         body.add(panel().apply {
             setPadding(dp(Space.L), dp(Space.XS), dp(Space.L), dp(Space.XS))
             add(listRow(R.drawable.ic_logout, "退出", danger = true) {
-                MaterialAlertDialogBuilder(this@MainActivity).setTitle("退出登录？").setMessage("退出后停止同步与传输；云端记录和本机文件保留。").setNegativeButton("取消", null)
+                val warning = if (state.session?.guestExpiresAt != null)
+                    "退出后无法找回未绑定的票夹。你可以取消退出，先绑定邮箱或 Google。"
+                else "退出后停止同步与传输；云端记录和本机文件保留。"
+                MaterialAlertDialogBuilder(this@MainActivity).setTitle("退出登录？").setMessage(warning).setNegativeButton("取消", null)
                     .setPositiveButton("退出") { _, _ -> controller.logout() }.show()
             })
         }, Space.XL)
