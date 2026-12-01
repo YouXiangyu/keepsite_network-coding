@@ -766,8 +766,11 @@ class MainActivity : AppCompatActivity() {
             setImageResource(R.drawable.ic_chevron_right); setColorFilter(getColor(R.color.mv_ink)); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(Size.INDICATOR), dp(Size.INDICATOR)).apply { marginStart = dp(Space.XS) })
     }
-    private fun thumbnail(image: ImageView, ticket: Ticket, caption: TextView = TextView(this)) {
-        media.add(MediaPresenter(controller, imageExecutor, image, caption, compact = true, maxEdge = THUMBNAIL_EDGE).also { presenter -> val preference = controller.snapshot().coverPreference; ticket.coverFor(preference)?.let { presenter.bind(it, ticket.original.takeIf { preference == "poster" }) } })
+    private fun thumbnail(image: ImageView, ticket: Ticket, caption: TextView? = null, onProblem: ((String) -> Unit)? = null) {
+        val presenter = MediaPresenter(controller, imageExecutor, image, caption, compact = true, maxEdge = THUMBNAIL_EDGE, onProblem = onProblem)
+        media.add(presenter)
+        val preference = controller.snapshot().coverPreference
+        ticket.coverFor(preference)?.let { presenter.bind(it, ticket.original.takeIf { preference == "poster" }) }
     }
     private fun recentCard(ticket: Ticket): LinearLayout = column().apply {
         val title = ticket.fields.title.ifBlank { "待补充片名" }
@@ -786,13 +789,25 @@ class MainActivity : AppCompatActivity() {
         val title = Presentation.monthLabel(month)
         isClickable = true; isFocusable = true; foreground = ripple(); contentDescription = "查看${title}的${tickets.size}张电影票"
         setOnClickListener { model.month = month; navigate("month") }
+        val card = this
+        val description = contentDescription
+        val problems = mutableMapOf<String, String>()
+        val feedback = label("", Type.Caption, R.color.mv_muted).apply { isVisible = false }
         fun photo(ticket: Ticket?, tilt: Float) = FrameLayout(this@MainActivity).apply {
             background = rounded(R.color.mv_background, Radius.PHOTO, R.color.mv_line); elevation = dp(Size.PHOTO_ELEVATION).toFloat()
             rotation = tilt; setPadding(dp(Space.S), dp(Space.S), dp(Space.S), dp(Space.S))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             if (ticket != null) addView(ImageView(this@MainActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP; background = rounded(R.color.mv_soft, Radius.PHOTO); clipToOutline = true
-            }.also { thumbnail(it, ticket) }, FrameLayout.LayoutParams(-1, -1))
+            }.also { image ->
+                thumbnail(image, ticket) { problem ->
+                    if (problem.isEmpty()) problems.remove(ticket.id) else problems[ticket.id] = problem
+                    val message = problems.values.distinct().joinToString("；")
+                    feedback.text = message
+                    feedback.isVisible = message.isNotEmpty()
+                    card.contentDescription = if (message.isEmpty()) description else "$description。$message"
+                }
+            }, FrameLayout.LayoutParams(-1, -1))
         }
         val inset = dp(Space.M)
         addView(FrameLayout(this@MainActivity).apply {
@@ -801,6 +816,7 @@ class MainActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(-1, dp(Size.MONTH_STACK)))
         add(label(title, Type.Subtitle), Space.XS)
         add(label("${tickets.size} 张", Type.Caption, R.color.mv_muted), Space.XS)
+        add(feedback, Space.XS)
     }
     private fun subPage(title: String): LinearLayout = scrollColumn().apply {
         addWrapped(backAction("我的", "mine")); add(pageTitle(title), Space.XS)
