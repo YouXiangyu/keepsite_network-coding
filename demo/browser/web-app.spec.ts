@@ -851,9 +851,11 @@ test('temporary photo URLs are released on replacement, navigation and logout', 
   await page.goto('/tickets/new');
   const select = () => page.getByLabel('选择原票照片').setInputFiles({ name: 'ticket.png', mimeType: 'image/png', buffer: png });
   await select(); await select(); await page.getByRole('link', { name: '取消', exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__revoked.filter((url: string) => (window as any).__draftUrls.includes(url)).length)).toBe(2);
   await page.getByRole('link', { name: '录入电影票', exact: true }).click(); await select();
   await page.getByRole('button', { name: '退出登录' }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__revoked.filter((url: string) => (window as any).__draftUrls.includes(url)).length)).toBe(3);
 });
 
@@ -1665,4 +1667,44 @@ test('initial preference failure is recoverable without guessing a cover', async
   unavailable = false;
   await page.getByRole('button', { name: '重试封面设置' }).click();
   await expect(page.locator('.ticket-image img').first()).toBeVisible();
+});
+
+test('English ticket fields remain literal and deletion identifies the screening', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const ticket = sampleItem();
+  Object.assign(ticket.fields, { title: 'TENET', seat: 'T12', hall: 'Theatre 3', cinema: 'T Cinema' });
+  api.data.set('a', { tickets: [ticket] });
+  await page.goto('/tickets/item-1');
+  for (const value of ['T12', 'Theatre 3', 'T Cinema', '2026-10-22 19:30']) {
+    await expect(page.getByRole('definition').filter({ hasText: value })).toBeVisible();
+  }
+  await expect(page.getByRole('heading', { name: 'TENET' })).toBeVisible();
+  await page.getByRole('button', { name: '删除电影票' }).click();
+  await expect(page.getByRole('dialog')).toContainText('《TENET》2026-10-22 19:30 T Cinema');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('draft protects selected photo across cancel and back, remote deletion copies to a fresh ticket', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const ticket = sampleItem();
+  api.data.set('a', { tickets: [ticket] });
+  await page.goto('/tickets/item-1');
+  await page.getByRole('link', { name: '编辑电影票' }).click();
+  await page.getByLabel('片名').fill('手动保留');
+  await page.getByLabel('选择原票照片').setInputFiles({ name: 'new.png', mimeType: 'image/png', buffer: png });
+  await page.getByRole('link', { name: '我的', exact: true }).click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await page.goBack();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(page).toHaveURL(/item-1\/edit$/);
+  await expect(page.getByLabel('片名')).toHaveValue('手动保留');
+  ticket.deletedAt = Date.now(); ticket.version++; api.revision++;
+  await page.getByRole('button', { name: '复制到新电影票' }).click();
+  await expect(page.getByLabel('片名')).toHaveValue('手动保留');
+  await expect(page.getByAltText('原票预览')).toBeVisible();
+  await page.getByRole('button', { name: '保存电影票' }).click();
+  await expect(page.getByRole('heading', { name: '手动保留' })).toBeVisible();
+  expect(api.requests.filter(request => request.method === 'PATCH')).toHaveLength(0);
+  expect(api.requests.find(request => request.method === 'POST' && request.path === '/api/tickets')!.body.id).not.toBe('item-1');
 });

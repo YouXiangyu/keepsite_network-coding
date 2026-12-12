@@ -7,7 +7,8 @@ import { parseRoute, listContext, listPath, detailPath, editPath, type ListConte
 import Link from './app/Link';
 import { useAccountWorkspace } from './app/useAccountWorkspace';
 import WebDialog from './WebDialog';
-import TicketEditor, { fieldLabels } from './features/tickets/TicketEditor';
+import { DraftGuard, requestLeave } from './app/DraftGuard';
+import TicketEditor, { fieldLabels, type DraftCopy } from './features/tickets/TicketEditor';
 import TicketImage from './features/tickets/TicketImage';
 import { CoverContext, selectCover, useCoverPreference } from './features/tickets/coverPreference';
 import TicketGrid from './features/tickets/TicketGrid';
@@ -32,6 +33,9 @@ function subscribeToNavigationLayout(onChange: () => void) {
 export default function Prototype({ session }: { session: SignedInSession }) {
   const path = useLocationPath();
   const route = parseRoute(path);
+  const guard = useRef<((proceed: () => void) => void) | null>(null);
+  const [copy, setCopy] = useState<DraftCopy>();
+  useEffect(() => { if (route.type !== 'new') setCopy(undefined); }, [route.type]);
   const { data, ready, busy, capabilities, storageError, syncError, runMutation, runReconciliation, rebuilding, connected, eventPort, retry } = useAccountWorkspace(session);
   const coverSetting = useCoverPreference();
   const coverPreference = coverSetting.preference;
@@ -78,15 +82,15 @@ export default function Prototype({ session }: { session: SignedInSession }) {
     content = <LibraryView key={path} tickets={monthTickets} month={route.type === 'month' ? route.month : undefined} initial={initial} remember={value => listContexts.current.set(value.path, value)} busy={busy} retry={retry} />;
   } else if (route.type === 'mine') content = <MinePage user={session.user} collection={collection} logoutBusy={logoutBusy} onLogout={() => void logout()} />;
   else if (route.type === 'months') content = <section className="months-page"><Link to="/mine" className="back-link"><ArrowLeft size={18} />返回我的</Link><header className="page-heading"><h1>全部月份</h1><p>{collection.months.length} 个观影月份</p></header>{collection.months.length ? <MonthCards months={collection.months} /> : <div className="empty-state"><h2>还没有观影月份</h2><Link to="/tickets" className="text-link">查看票夹</Link></div>}</section>;
-  else if (route.type === 'new' || route.type === 'edit') content = <>{back}<TicketEditor key={path.split('?')[0]} item={item} editId={route.type === 'edit' ? route.id : undefined} busy={busy} runMutation={runMutation} runReconciliation={runReconciliation} processingEnabled={!!capabilities?.processing} processingUnavailableReason={capabilities?.processingUnavailableReason ?? null} cancelTo={route.type === 'edit' ? detailPath(route.id, source) : '/tickets'} onSaved={id => navigate(detailPath(id, source))} /></>;
+  else if (route.type === 'new' || route.type === 'edit') content = <>{back}<TicketEditor copy={route.type === 'new' ? copy : undefined} onCopy={draft => { setCopy(draft); navigate('/tickets/new', true); }} key={path.split('?')[0]} item={item} editId={route.type === 'edit' ? route.id : undefined} busy={busy} runMutation={runMutation} runReconciliation={runReconciliation} processingEnabled={!!capabilities?.processing} processingUnavailableReason={capabilities?.processingUnavailableReason ?? null} cancelTo={route.type === 'edit' ? detailPath(route.id, source) : '/tickets'} onSaved={id => navigate(detailPath(id, source))} /></>;
   else if (route.type === 'detail' && item) content = <>{back}<div className="detail-layout"><div><TicketImage media={selectCover(item, coverPreference)} fallback={coverPreference === 'poster' && item.media.poster ? item.media.original : undefined} title={item.fields.title} />{coverPreference === 'poster' && item.media.poster && <PosterAttribution source={item.media.poster.source} />}{coverPreference === 'poster' && item.media.poster && <details className="original-photo"><summary>查看原票照片</summary><TicketImage media={item.media.original} title="原票照片" /></details>}</div>
-    <section className="detail-information"><span className="eyebrow">MOVIE TICKET</span><h1>{item.fields.title || '待补充片名'}</h1><dl className="ticket-facts">{fieldNames.map(key => <div key={key}><dt>{fieldLabels[key]}</dt><dd>{item.fields[key].replace('T', ' ') || '未填写'}<small>{sourceLabels[item.fieldSources[key]]}</small></dd></div>)}</dl>
+    <section className="detail-information"><span className="eyebrow">MOVIE TICKET</span><h1>{item.fields.title || '待补充片名'}</h1><dl className="ticket-facts">{fieldNames.map(key => <div key={key}><dt>{fieldLabels[key]}</dt><dd>{(key === 'showtime' ? item.fields[key].replace('T', ' ') : item.fields[key]) || '未填写'}{item.fieldSources[key] !== 'empty' && <small>{sourceLabels[item.fieldSources[key]]}</small>}</dd></div>)}</dl>
     <div className="status-panel"><h2>保存状态</h2><p>{item.media.original.cloudStatus === 'saved' ? '原票已保存到云端' : '原票已保存到当前服务器，尚未云存'}</p><p>{item.media.poster ? item.media.poster.cloudStatus === 'saved' ? '海报已保存到云端' : '海报尚未云存' : '暂无海报，正在显示原票'}</p><p>本机可用情况以图片下方的校验与缓存状态为准。</p></div>
     <ProcessingStatus key={item.id} ticket={item} capabilities={capabilities} busy={busy} runMutation={runMutation} runReconciliation={runReconciliation} />
     <div className="action-row"><Link to={editPath(item.id, source)} className="primary-button" disabled={busy}><PencilSimple size={18} />编辑电影票</Link><button className="secondary-button" disabled={busy} onClick={() => setDeleting(true)}><Trash size={18} />删除电影票</button></div></section></div></>;
   else if (route.type === 'devices') content = <><header className="page-heading"><div><span className="eyebrow">ACCOUNT & DEVICES</span><h1>账户与设备</h1><p>区分云端保存、处理进度与这台设备上的可用情况。</p></div></header><div className="device-panels"><section className="status-panel cover-controls"><h2>封面显示</h2><p>同一账号的 Web 与 Android 共用此设置。</p><label>封面偏好 <select aria-label="封面偏好" value={coverSetting.preference ?? ''} disabled={coverSetting.saving || coverSetting.preference === null} onChange={event => void coverSetting.save(event.target.value === 'original' ? 'original' : 'poster')}><option value="" disabled>正在读取设置</option><option value="poster">展示电影海报</option><option value="original">仅展示原票照片</option></select></label>{coverSetting.error && <p role="alert">{coverSetting.error} <button className="text-button" onClick={() => void coverSetting.refresh()}>重试</button></p>}</section><AccountMethods emailEnabled={session.providers.email} googleEnabled={session.providers.google} /><section className="status-panel"><h2>云端保存</h2><p>{capabilities?.cloudStorage ? '已配置私有云存储；请以每张电影票的保存状态为准。' : '当前服务器未配置云存储。当前保存不具备云端恢复保障。'}</p><p>上传完成并确认电影票记录后，才会更新保存状态。</p><p>自动识别：{capabilities?.processing ? '配置已就绪' : '配置未就绪'}</p>{!capabilities?.processing && capabilities?.processingUnavailableReason && <p>{capabilities.processingUnavailableReason}</p>}</section><section className="status-panel"><CacheStatus /></section><section className="status-panel device-peer-panel"><DeviceStatus /><p>{connected ? '状态提示已连接，变化通过增量同步更新。' : '状态连接恢复中，正在通过增量请求核对。'}</p></section><section className="status-panel tmdb-credits"><h2>关于海报数据</h2><a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer"><img src="/tmdb-logo.svg" alt="TMDB" width="190" height="82" /></a><p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p></section></div></>;
   else content = <>{back}<div className="empty-state"><h1>电影票或页面不存在</h1><p>记录可能已被删除，请返回票夹查看。</p></div></>;
-  return <CoverContext.Provider value={coverPreference}><MediaProvider accountId={session.user.id} ready={ready} tickets={data.tickets} eventPort={eventPort} deviceSync={!!capabilities?.deviceSync}><div className="keepsite-shell" data-authenticated="true" data-user-id={session.user.id}><a className="skip-link" href="#main-content">跳到主要内容</a>
+  return <DraftGuard.Provider value={guard}><CoverContext.Provider value={coverPreference}><MediaProvider accountId={session.user.id} ready={ready} tickets={data.tickets} eventPort={eventPort} deviceSync={!!capabilities?.deviceSync}><div className="keepsite-shell" data-authenticated="true" data-user-id={session.user.id}><a className="skip-link" href="#main-content">跳到主要内容</a>
     <header className="app-header"><Link to="/tickets" className="desktop-brand"><Brand /></Link>
       <nav aria-label="主导航">
         <Link to="/tickets" current={ticketsActive}><FilmSlate size={24} weight={ticketsActive ? 'fill' : 'regular'} />票夹</Link>
@@ -94,15 +98,15 @@ export default function Prototype({ session }: { session: SignedInSession }) {
         <Link to="/mine" current={mineActive}><UserCircle size={24} weight={mineActive ? 'fill' : 'regular'} />我的</Link>
         <Link to="/devices" className="desktop-devices" current={devicesActive}><Devices size={24} weight={devicesActive ? 'fill' : 'regular'} />账户与设备</Link>
       </nav>
-      <div className="account-actions"><span>{session.user.email}</span><button className="icon-button" aria-label="退出登录" disabled={logoutBusy} onClick={() => void logout()}><SignOut size={22} /></button></div></header>
+      <div className="account-actions"><span>{session.user.email}</span><button className="icon-button" aria-label="退出登录" disabled={logoutBusy} onClick={() => requestLeave(guard, () => void logout())}><SignOut size={22} /></button></div></header>
     <main className="workspace" id="main-content" aria-busy={busy}><div ref={heading} tabIndex={-1} className="page-focus-anchor" />
       {(storageError || syncError) && <div className="form-error" role="alert">{storageError || syncError}<button className="text-button" onClick={retry} disabled={busy}>重试</button></div>}
       {actionError && !deleting && <p className="form-error" role="alert">{actionError}</p>}
       {rebuilding && ready && <p className="status-note" role="status">正在重新校准票夹，当前页面和草稿仍保留。</p>}
       {coverSetting.preference === null && coverSetting.error && !devicesPage && <p className="form-error" role="alert">封面设置读取失败：{coverSetting.error} <button className="text-button" onClick={() => void coverSetting.refresh()}>重试封面设置</button></p>}
       {ready ? content : <p role="status">正在读取票夹…</p>}
-    </main><WebDialog title="删除这张电影票？" open={deleting} onOpenChange={value => { if (!busy) setDeleting(value); }}><p>删除后将撤销后续读取权限。云端对象按保留策略处理。</p>{actionError && <p className="form-error" role="alert">{actionError}</p>}<div className="action-row"><button className="danger-button" disabled={busy} onClick={remove}>{busy ? '正在删除…' : '确认删除'}</button><button className="secondary-button" disabled={busy} onClick={() => setDeleting(false)}>取消</button></div></WebDialog>
-  </div></MediaProvider></CoverContext.Provider>;
+    </main><WebDialog title="删除这张电影票？" open={deleting} onOpenChange={value => { if (!busy) setDeleting(value); }}><p>将删除《{item?.fields.title || '待补充片名'}》{item?.fields.showtime.replace('T', ' ')} {item?.fields.cinema}。同一账号的其他设备也会移除这张票，此操作无法撤销。</p>{actionError && <p className="form-error" role="alert">{actionError}</p>}<div className="action-row"><button className="danger-button" disabled={busy} onClick={remove}>{busy ? '正在删除…' : '确认删除'}</button><button className="secondary-button" disabled={busy} onClick={() => setDeleting(false)}>取消</button></div></WebDialog>
+  </div></MediaProvider></CoverContext.Provider></DraftGuard.Provider>;
 }
 
 

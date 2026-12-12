@@ -3,17 +3,20 @@ import { Camera, Check } from '@phosphor-icons/react';
 import { ApiError, assertSessionEpoch, errorMessage, getOperationStatus, getUploadStatus, mutate, sessionEpoch, uploadMedia, type SyncPosition } from '../../api';
 import { emptyFields, fieldNames, type FieldName, type Ticket, type TicketFields } from '../../data';
 import type { RunMutation, RunReconciliation } from '../../app/useAccountWorkspace';
+import { DraftPrompt } from '../../app/DraftGuard';
 import Link from '../../app/Link';
 import { useMedia } from '../../MediaProvider';
 import { verifyMediaBlob } from '../../mediaCache';
 import { sourceLabels } from './processing';
 
 export const fieldLabels: Record<FieldName, string> = { title: '片名', cinema: '影院', hall: '影厅', seat: '座位', showtime: '放映时间' };
-export default function TicketEditor({ item, busy, runMutation, runReconciliation, editId, onSaved, processingEnabled, processingUnavailableReason, cancelTo }: {
+export type DraftCopy = { fields: TicketFields; file: File | null };
+export default function TicketEditor({ item, copy, onCopy, busy, runMutation, runReconciliation, editId, onSaved, processingEnabled, processingUnavailableReason, cancelTo }: {
+  copy?: DraftCopy; onCopy: (copy: DraftCopy) => void;
   item?: Ticket; editId?: string; busy: boolean; runMutation: RunMutation; runReconciliation: RunReconciliation; onSaved: (id: string) => void; processingEnabled: boolean; processingUnavailableReason: string | null; cancelTo?: string;
 }) {
   const [id] = useState(() => editId ?? item?.id ?? crypto.randomUUID());
-  const [fields, setFields] = useState<TicketFields>(() => item?.fields ?? emptyFields());
+  const [fields, setFields] = useState<TicketFields>(() => copy?.fields ?? item?.fields ?? emptyFields());
   const baseline = useRef(item?.fields ?? emptyFields());
   const baselineSources = useRef<Ticket['fieldSources']>(item?.fieldSources ?? { title: 'empty', cinema: 'empty', hall: 'empty', seat: 'empty', showtime: 'empty' });
   const touched = useRef(new Map<FieldName, number>());
@@ -27,11 +30,14 @@ export default function TicketEditor({ item, busy, runMutation, runReconciliatio
   const displayPreview = preview || originalImage.url;
   const uploadIntent = useRef<{ file: File; uploadId: string; attempted: boolean } | null>(null);
   const [uploadStatus, setUploadStatus] = useState('');
+  const [confirmed, setConfirmed] = useState('');
+  const [updated, setUpdated] = useState<FieldName[]>([]);
+  const [photoError, setPhotoError] = useState(false);
   const [error, updateError] = useState('');
   const [feedbackVersion, setFeedbackVersion] = useState(0);
   const feedback = useRef<HTMLParagraphElement>(null);
   const setError = (message: string) => {
-    updateError(message);
+    setConfirmed(''); setPhotoError(false); updateError(message);
     if (message) setFeedbackVersion(version => version + 1);
   };
   const [uncertain, setUncertain] = useState(false);
@@ -115,8 +121,11 @@ export default function TicketEditor({ item, busy, runMutation, runReconciliatio
   const currentFields = item?.fields ?? baseline.current;
   const currentSources = item?.fieldSources ?? baselineSources.current;
   const userChange = (key: FieldName) => touched.current.has(key) && (fields[key] !== currentFields[key] || currentSources[key] !== 'user');
+  const changed = !!preview || fieldNames.some(key => editing ? userChange(key) : fields[key] !== '');
   useEffect(() => {
     if (!item) { if (editId) { setDeleted(true); setError('这张电影票已被删除，当前草稿仍保留。不能保存到原记录，可以返回票夹另建。'); } return; }
+    const added = fieldNames.filter(key => !touched.current.has(key) && fields[key] !== item.fields[key]);
+    if (added.length) setUpdated(added);
     setFields(previous => {
       const next = { ...previous };
       for (const key of fieldNames) if (!touched.current.has(key)) next[key] = item.fields[key];
@@ -129,17 +138,28 @@ export default function TicketEditor({ item, busy, runMutation, runReconciliatio
   const select = (next?: File) => {
     if (!next || busy) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(next.type) || next.size > 12 * 1024 * 1024 || next.size === 0) {
-      setError('请选择不超过 12 MiB 的 JPG、PNG 或 WebP 图片。'); return;
+      setError('请选择不超过 12 MiB 的 JPG、PNG 或 WebP 图片。'); setPhotoError(true); return;
     }
     releasePreview(); file.current = next; uploaded.current = null;
     uploadIntent.current = { file: next, uploadId: crypto.randomUUID(), attempted: false };
     setUploadStatus('原票尚未上传，当前仅为页面草稿。');
     objectUrl.current = URL.createObjectURL(next); setPreview(objectUrl.current); setError('');
   };
+  useEffect(() => {
+    if (!updated.length) return;
+    const timer = setTimeout(() => setUpdated([]), 900);
+    return () => clearTimeout(timer);
+  }, [updated]);
+  useEffect(() => {
+    if (!copy) return;
+    for (const key of fieldNames) if (copy.fields[key]) touched.current.set(key, ++editSequence.current);
+    if (copy.file) select(copy.file);
+    else setUploadStatus('已复制电影信息，请为新电影票选择原票照片。');
+  }, []);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (deleted) return;
-    if (!editing && !file.current) { setError('请先选择一张电影票照片。'); return; }
+    if (!editing && !file.current) { setError('请先选择一张电影票照片。'); setPhotoError(true); return; }
     const changes = Object.fromEntries(fieldNames.filter(key => !editing ? fields[key] !== '' || touched.current.has(key) : userChange(key)).map(key => [key, fields[key]]));
     const selected = file.current;
     if (editing && !selected && Object.keys(changes).length === 0) { setError('尚未修改电影信息或原票。'); return; }
@@ -242,26 +262,33 @@ export default function TicketEditor({ item, busy, runMutation, runReconciliatio
         if (operation.current && submissions.current.get(operation.current.id)?.applied) operation.current = null;
       }
       setUncertain(false);
-      setError(current ? '已核对保存结果，草稿中尚未提交的修改仍保留。再次保存会更新同一条记录。' : '尚未找到保存记录，草稿保留，可以重试。');
+      if (current) setConfirmed('已核对保存结果，草稿中尚未提交的修改仍保留。再次保存会更新同一条记录。');
+      else setError('尚未找到保存记录，草稿保留，可以重试。');
     },
   });
-  return <section ref={page} className="ticket-editor-page"><h1>{editing ? '编辑电影票' : '录入电影票'}</h1><p className="page-intro">保留原票照片，电影信息可以稍后补充。</p>
+  const feedbackBox = error && <p ref={feedback} className="form-error" role="alert">{error}</p>;
+  return <section ref={page} className="ticket-editor-page"><DraftPrompt changed={changed} busy={busy} uncertain={!deleted && uncertain} />
+    <h1>{editing ? '编辑电影票' : '录入电影票'}</h1><p className="page-intro">{processingEnabled ? '选择原票，保存后自动识别。以下信息均为选填。' : '选择原票，电影信息均可稍后补充。'}</p>
     <form className="ticket-editor" onSubmit={submit}><fieldset disabled={busy}>
       <div><button type="button" className="upload-card" onClick={() => fileInput.current?.click()}>
         {displayPreview ? <img src={displayPreview} alt="原票预览" /> : <span><Camera size={36} /><strong>选择电影票照片</strong><small>JPG / PNG / WebP · 最大 12 MiB</small></span>}
-      </button><input ref={fileInput} type="file" className="visually-hidden" accept="image/jpeg,image/png,image/webp" aria-label="选择原票照片" onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
+      </button>{photoError && feedbackBox}<input ref={fileInput} type="file" className="visually-hidden" accept="image/jpeg,image/png,image/webp" aria-label="选择原票照片" onChange={event => { select(event.target.files?.[0]); event.target.value = ''; }} />
         <p className="field-hint">{displayPreview ? '点击图片可以重新选择。' : ''}提交确认前仅为当前页面草稿，清除浏览器数据后无法恢复。</p>
         {uploadStatus && <p className="field-hint" role="status">{uploadStatus}</p>}
         {!preview && persistedMedia && <p className="field-hint" role="status">{originalImage.message}</p>}
-        <p className="status-note">{processingEnabled ? '原票保存后会在服务端自动识别。手动填写的字段优先保留，也可暂时留空。' : processingUnavailableReason || '处理配置尚未就绪，当前可以手动填写或留空。'}</p></div>
-      <div className="ticket-fields">{fieldNames.map(key => <label key={key}>{fieldLabels[key]} <small>选填</small>
+        <p className="status-note">{processingEnabled ? '手动填写的字段优先保留，也可暂时留空。' : processingUnavailableReason || '处理配置尚未就绪，当前可以手动填写或留空。'}</p></div>
+      <div className="ticket-fields">{fieldNames.map(key => <label key={key} className={updated.includes(key) ? 'field-updated' : undefined}>{fieldLabels[key]}
         <input type={key === 'showtime' ? 'datetime-local' : 'text'} maxLength={key === 'title' ? 120 : 200} value={fields[key]} onChange={event => { touched.current.set(key, ++editSequence.current); setFields(previous => ({ ...previous, [key]: event.target.value })); }} />
         {(item || touched.current.has(key)) && <span className="field-source">{userChange(key) ? '手动修改，尚未保存' : sourceLabels[currentSources[key]]}</span>}
       </label>)}
-        {error && <p ref={feedback} className="form-error" role="alert">{error}</p>}
-        {deleted && <Link to="/tickets/new" className="secondary-button">返回录入页另建电影票</Link>}
-        {uncertain && <button type="button" className="secondary-button" onClick={reconcile}>核对保存结果，保留草稿</button>}
+        {!photoError && feedbackBox}
+        {confirmed && <p className="auth-notice" role="status">{confirmed}</p>}
+        {editing && !changed && !deleted && !uncertain && <span className="field-hint">尚未修改</span>}
+        {deleted && <button type="button" className="secondary-button" onClick={() => onCopy({ fields, file: file.current })}>复制到新电影票</button>}
+        {uncertain && !deleted && <button type="button" className="secondary-button" onClick={reconcile}>核对保存结果，保留草稿</button>}
       </div>
-    </fieldset><footer ref={actions} className="ticket-editor-actions" aria-label="电影票操作"><Link to={cancelTo ?? (editing ? `/tickets/${encodeURIComponent(id)}` : '/tickets')} className="secondary-button" disabled={busy}>取消</Link><button type="submit" className="primary-button" disabled={busy || deleted}><Check size={20} />{busy ? '正在保存…' : '保存电影票'}</button></footer></form>
+    </fieldset><footer ref={actions} className="ticket-editor-actions" aria-label="电影票操作">
+      {busy && <span role="status" className="saving-stage">{uploadStatus.startsWith('正在上传') ? '上传原票中' : '正在确认保存'}</span>}
+      <Link to={cancelTo ?? (editing ? `/tickets/${encodeURIComponent(id)}` : '/tickets')} className="secondary-button" disabled={busy}>取消</Link><button type="submit" className="primary-button" disabled={busy || deleted}><Check size={20} />{busy ? '正在保存…' : '保存电影票'}</button></footer></form>
   </section>;
 }
