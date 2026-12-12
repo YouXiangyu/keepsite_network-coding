@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private val media = mutableListOf<MediaPresenter>()
     private var subscription: Closeable? = null
     private var updateSubscription: Closeable? = null
+    private var pendingPermission: String? = null
     private var offeredUpdate: String? = null
     private val updatePanels = mutableListOf<UpdatePanel>()
     private var authInputs = listOf<EditText>()
@@ -75,6 +76,12 @@ class MainActivity : AppCompatActivity() {
     private var account: String? = null
     private var screenKey: Any? = null
     private var adapter: TicketAdapter? = null
+    private var ticketGrid: RecyclerView? = null
+    private var arrivals: MaterialButton? = null
+    private var detailCover: MediaPresenter? = null
+    private var deleteDialog: android.app.Dialog? = null
+    private var zoomHash: String? = null
+    private var zoomDialog: android.app.Dialog? = null
     private var libraryCount: TextView? = null
     private var libraryEmpty: TextView? = null
     private var updateCoverNotice: ((AppState) -> Unit)? = null
@@ -156,7 +163,7 @@ class MainActivity : AppCompatActivity() {
         model.updates.setForeground(true)
     }
     override fun onResume() { super.onResume(); resumedForUpdates = true; updateInstallGuard(); considerUpdateInstall() }
-    override fun onPause() { resumedForUpdates = false; updateInstallGuard(); super.onPause() }
+    override fun onPause() { pendingPermission = null; resumedForUpdates = false; updateInstallGuard(); super.onPause() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (::binding.isInitialized) { updateInstallGuard(); considerUpdateInstall() }
@@ -170,10 +177,15 @@ class MainActivity : AppCompatActivity() {
         model.updates.setForeground(false); updateSubscription?.close(); updateSubscription = null
         accountDialog?.dismiss(); accountDialog = null
         active = false; subscription?.close(); subscription = null
+        if (model.route == "detail") model.detailScroll = (binding.content.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+        if (model.route in listOf("library", "month")) model.listPosition = adapter?.position()
         releaseScreen(); screenKey = null; controller.setForeground(false); super.onStop()
     }
     override fun onDestroy() { updateResults.close(); imageExecutor.shutdownNow(); super.onDestroy() }
-    private fun releaseScreen() {
+    private fun releaseScreen(keepZoom: Boolean = false) {
+        deleteDialog?.dismiss(); deleteDialog = null; detailCover = null
+        if (!keepZoom) { zoomDialog?.dismiss(); zoomDialog = null; zoomHash = null }
+        ticketGrid = null; arrivals = null
         updateCoverNotice = null
         updatePanels.clear(); authInputs = emptyList()
         editorNoticePlacement?.close(); editorNoticePlacement = null; editorLayout = null
@@ -183,6 +195,7 @@ class MainActivity : AppCompatActivity() {
         libraryCount = null; libraryEmpty = null; libraryDraft = null
     }
     private fun navigate(route: String) {
+        if (model.route == "detail") model.detailScroll = (binding.content.getChildAt(0) as? ScrollView)?.scrollY ?: 0
         model.route = route; screenKey = null; render(controller.snapshot())
         if (route == "account") controller.refreshAccountMethods()
     }
@@ -202,14 +215,23 @@ class MainActivity : AppCompatActivity() {
         if (!active) return
         val nextAccount = state.session?.userId
         if (model.libraryAccount != nextAccount) {
-            model.libraryAccount = nextAccount; model.libraryQuery = ""; model.libraryOldestFirst = false
+            model.libraryAccount = nextAccount; model.libraryQuery = ""; model.librarySort = 0
+            model.allMonths = false; model.transferDetails = false; model.originalExpanded = false; model.detailScroll = 0; model.listPosition = null
+            model.feedback = null; model.afterDraftRoute = "library"
         }
         if (nextAccount != account) {
             accountDialog?.dismiss(); accountDialog = null
             account = nextAccount; model.route = "library"; model.detailId = null; model.detailFrom = "library"; model.month = null; model.mineScroll = 0
             model.awaitingDraft = false; model.editorWasOpen = false; screenKey = null; releaseScreen()
         }
-        if (model.awaitingDraft && state.draft != null) { model.awaitingDraft = false; model.route = "editor"; screenKey = null }
+        if (state.feedback != null && model.feedback !== state.feedback) {
+            model.feedback = state.feedback
+            Toast.makeText(this, state.feedback.text, Toast.LENGTH_SHORT).show()
+        }
+        if (model.awaitingDraft && state.draft != null) {
+            if (model.route == "detail") model.detailScroll = (binding.content.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+            model.awaitingDraft = false; model.route = "editor"; screenKey = null
+        }
         if (model.route == "editor" && state.draft != null) model.editorWasOpen = true
         if (model.route == "editor" && state.draft == null && model.editorWasOpen) {
             model.route = model.afterDraftRoute; model.afterDraftRoute = "library"; model.editorWasOpen = false; screenKey = null
@@ -227,7 +249,7 @@ class MainActivity : AppCompatActivity() {
                 binding.navigation.addView(navigationItem(label, route) {
                     if (route == "editor") {
                         if (controller.snapshot().draft != null) navigate("editor")
-                        else { model.awaitingDraft = true; controller.newDraft() }
+                        else { model.afterDraftRoute = "library"; model.awaitingDraft = true; controller.newDraft() }
                     } else if (model.route == "editor") leaveDraft(route) else navigate(route)
                 }, LinearLayout.LayoutParams(0, -2, 1f))
             }
@@ -251,7 +273,7 @@ class MainActivity : AppCompatActivity() {
                 state.tickets.map { listOf(it.id, it.fields.title, it.fields.showtime, it.createdAt, it.cover.assetId, it.cover.sha256, it.original.assetId, it.original.sha256) })
             model.route == "month" -> listOf("month", model.month)
             model.route == "account" -> listOf("account", state.session.email, state.session.emailEnabled, state.session.googleEnabled, state.accountMethods, state.accountPasswordEmail, state.coverPreference, state.coverPreferenceError)
-            model.route == "sync" -> listOf("sync", state.cache, state.peer)
+            model.route == "sync" -> listOf("sync", state.cache, state.peer, state.lastSyncMillis)
             model.route == "about" -> "about"
             else -> "library"
         }
@@ -259,10 +281,16 @@ class MainActivity : AppCompatActivity() {
             val oldScroll = (binding.content.getChildAt(0) as? ScrollView)?.scrollY ?: 0
             val restoreScroll = when {
                 model.route == "mine" -> model.mineScroll
+                model.route == "detail" -> if ((screenKey as? List<*>)?.firstOrNull() == "detail") oldScroll else model.detailScroll
                 model.route in listOf("account", "sync") && (screenKey as? List<*>)?.firstOrNull() == model.route -> oldScroll
                 else -> null
             }
-            releaseScreen(); binding.content.removeAllViews(); screenKey = key
+            val sameDetail = model.route == "detail" && (screenKey as? List<*>)?.firstOrNull() == "detail"
+            val current = if (sameDetail) state.tickets.find { it.id == model.detailId } else null
+            val keepZoom = current != null && zoomHash != null &&
+                (zoomHash == current.original.sha256 || zoomHash == current.poster?.sha256)
+            val retain = detailCover?.displayed.takeIf { current != null }
+            releaseScreen(keepZoom); binding.content.removeAllViews(); screenKey = key
             when {
                 state.session == null -> scrollColumn().apply {
                     gravity = Gravity.CENTER
@@ -272,7 +300,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 !authenticated -> authScreen(state.session!!)
                 model.route == "editor" -> editorScreen(state)
-                model.route == "detail" -> detailScreen(state)
+                model.route == "detail" -> detailScreen(state, retain)
                 model.route == "mine" -> mineScreen(state)
                 model.route == "month" -> libraryScreen(model.month)
                 model.route == "account" -> accountScreen(state)
@@ -312,7 +340,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun styleChrome() {
         binding.brand.apply {
-            text = "keepsite"; style(Type.Subtitle); setTextColor(getColor(R.color.mv_ink)); ViewCompat.setAccessibilityHeading(this, true)
+            setText(R.string.app_name); style(Type.Subtitle); setTextColor(getColor(R.color.mv_ink)); ViewCompat.setAccessibilityHeading(this, true)
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_ticket, 0, 0, 0); compoundDrawablePadding = dp(Space.S)
             setPadding(dp(Space.PAGE), dp(Space.L), dp(Space.PAGE), dp(Space.S))
         }
@@ -378,7 +406,10 @@ class MainActivity : AppCompatActivity() {
         if (session.emailEnabled) {
             body.add(email, if (session.googleEnabled && model.authForm.mode in listOf("login", "register")) Space.L else Space.XL)
             if (model.authForm.mode in listOf("verify", "reset")) body.add(code, Space.M)
-            if (model.authForm.mode in listOf("login", "register", "reset")) body.add(password, Space.M)
+            if (model.authForm.mode in listOf("login", "register", "reset")) {
+                body.add(password, Space.M)
+                body.addWrapped(passwordToggle(password), gravity = Gravity.END)
+            }
             if (model.authForm.mode in listOf("register", "reset")) body.add(label("密码需为 8–128 个字符，不限制字符组合。", Type.Caption), Space.S)
             if (model.authForm.mode == "login") body.addWrapped(action("忘记密码？", ButtonKind.Quiet) { setAuthMode("forgot") }, gravity = Gravity.END)
             body.add(action(when (model.authForm.mode) { "register" -> "创建账户"; "verify" -> "验证邮箱"; "forgot" -> "发送重置验证码"; "reset" -> "更新密码"; else -> "登录" }, ButtonKind.Primary) {
@@ -443,19 +474,29 @@ class MainActivity : AppCompatActivity() {
             val columns = (grid.width / minimum).coerceIn(1, 4)
             if (manager.spanCount != columns) { manager.spanCount = columns; grid.invalidateItemDecorations() }
         }
+        ticketGrid = grid
         adapter = TicketAdapter(); grid.adapter = adapter
-        box.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f)); binding.content.addView(box, ViewGroup.LayoutParams(-1, -1))
+        val surface = FrameLayout(this)
+        surface.addView(grid, FrameLayout.LayoutParams(-1, -1))
+        arrivals = action("") { adapter?.revealIncoming() }.also {
+            it.isVisible = false
+            it.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            surface.addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL or Gravity.TOP))
+        }
+        box.addView(surface, LinearLayout.LayoutParams(-1, 0, 1f))
+        binding.content.addView(box, ViewGroup.LayoutParams(-1, -1))
     }
     private fun libraryTools(box: LinearLayout) {
         val tools = row()
-        fun sortLabel() = if (model.libraryOldestFirst) "最早添加" else "最近添加"
+        val orders = arrayOf("最近添加", "最早添加", "最近观影")
+        fun sortLabel() = orders[model.librarySort]
         val sort = action(sortLabel(), ButtonKind.Text) {}.apply {
             setPadding(0, 0, dp(Space.S), 0); contentDescription = "电影票排序"
             setIconResource(R.drawable.ic_chevron_down); iconGravity = MaterialButton.ICON_GRAVITY_END; iconPadding = dp(Space.XS)
             setOnClickListener {
                 MaterialAlertDialogBuilder(this@MainActivity).setTitle("排序方式")
-                    .setSingleChoiceItems(arrayOf("最近添加", "最早添加"), if (model.libraryOldestFirst) 1 else 0) { dialog, selected ->
-                        model.libraryOldestFirst = selected == 1
+                    .setSingleChoiceItems(orders, model.librarySort) { dialog, selected ->
+                        model.librarySort = selected
                         text = sortLabel()
                         updateLibrary(controller.snapshot()); dialog.dismiss()
                     }.setNegativeButton("取消", null).show()
@@ -463,10 +504,10 @@ class MainActivity : AppCompatActivity() {
         }
         tools.addView(sort, LinearLayout.LayoutParams(-2, dp(Size.TOUCH)))
         tools.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
-        tools.addView(iconAction(R.drawable.ic_refresh, "刷新票夹") { controller.refresh(); adapter?.retryFailedImages() },
+        tools.addView(iconAction(R.drawable.ic_refresh, "刷新票夹") { controller.refreshLibrary(); adapter?.retryFailedImages() },
             LinearLayout.LayoutParams(dp(Size.TOUCH), dp(Size.TOUCH)))
         box.add(tools, Space.XS)
-        box.add(input("搜索电影票", 200).apply {
+        box.add(input("搜索片名或影院，支持拼音和首字母", 200).apply {
             setText(model.libraryQuery)
             background = pill(R.color.mv_soft); compoundDrawablePadding = dp(Space.S)
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
@@ -483,9 +524,12 @@ class MainActivity : AppCompatActivity() {
             (month == null || Presentation.month(it.fields.showtime, it.createdAt) == month) &&
                 (query.isBlank() || TicketSearch.matches(query, it.fields.title, it.fields.cinema))
         }
-        val ordered = if (model.libraryOldestFirst && month == null) filtered.sortedWith(compareBy<Ticket> { it.createdAt }.thenBy { it.id })
-            else filtered.sortedWith(compareByDescending<Ticket> { it.createdAt }.thenBy { it.id })
-        libraryCount?.text = "${if (month == null) state.tickets.size else filtered.size} 张"
+        val ordered = when (if (month == null) model.librarySort else 0) {
+            1 -> filtered.sortedWith(compareBy<Ticket> { it.createdAt }.thenBy { it.id })
+            2 -> filtered.sortedWith(compareByDescending<Ticket> { it.fields.showtime }.thenByDescending { it.createdAt }.thenBy { it.id })
+            else -> filtered.sortedWith(compareByDescending<Ticket> { it.createdAt }.thenBy { it.id })
+        }
+        libraryCount?.text = if (query.isBlank()) "${filtered.size} 张" else "找到 ${filtered.size} 张 · 共 ${state.tickets.size} 张"
         libraryDraft?.isVisible = state.draft != null
         libraryEmpty?.apply {
             isVisible = ordered.isEmpty()
@@ -496,15 +540,52 @@ class MainActivity : AppCompatActivity() {
                 else -> "没有匹配的电影票"
             }
         }
-        adapter?.submitTickets(ordered, state.coverPreference)
+        adapter?.submitTickets(ordered, state.coverPreference, query)
     }
     private inner class TicketAdapter : RecyclerView.Adapter<TicketAdapter.Holder>(), Closeable {
         private var tickets = emptyList<Ticket>()
         private val bound = mutableSetOf<Holder>()
         private var coverPreference: String? = null
-        fun submitTickets(value: List<Ticket>, preference: String?) {
-            if (tickets == value && coverPreference == preference) return
-            tickets = value; coverPreference = preference; notifyDataSetChanged()
+        private var filter: Pair<String, Int>? = null
+        private val incoming = mutableSetOf<String>()
+        private var fadeIn = emptySet<String>()
+        private val manager get() = ticketGrid?.layoutManager as? StaggeredGridLayoutManager
+
+        fun position(): ListPosition? {
+            val layout = manager ?: return null
+            val first = layout.findFirstVisibleItemPositions(null).filter { it >= 0 }.minOrNull() ?: return null
+            val card = layout.findViewByPosition(first) ?: return null
+            val ticket = tickets.getOrNull(first) ?: return null
+            return ListPosition(model.month.takeIf { model.route == "month" }, ticket.id, first, layout.getDecoratedTop(card) - layout.paddingTop)
+        }
+        fun revealIncoming() {
+            val index = tickets.indexOfFirst { it.id in incoming }
+            incoming.clear()
+            arrivals?.isVisible = false
+            if (index >= 0) manager?.scrollToPositionWithOffset(index, 0)
+        }
+        fun submitTickets(value: List<Ticket>, preference: String?, query: String) {
+            val options = query to model.librarySort
+            if (tickets == value && coverPreference == preference && options == filter) return
+            val sameFilter = options == filter
+            val month = model.month.takeIf { model.route == "month" }
+            val anchor = model.listPosition?.takeIf { it.month == month } ?: if (sameFilter) position() else null
+            val previous = tickets.mapTo(mutableSetOf()) { it.id }
+            val ids = value.mapTo(mutableSetOf()) { it.id }
+            val added = if (sameFilter && previous.isNotEmpty()) ids - previous else emptySet()
+            if (!sameFilter) incoming.clear()
+            incoming.retainAll(ids)
+            val reading = anchor != null && (anchor.index > 0 || anchor.offset < -dp(80))
+            if (reading) incoming.addAll(added)
+            fadeIn = if (reading) emptySet() else added
+            arrivals?.apply { isVisible = incoming.isNotEmpty(); text = getString(R.string.incoming_tickets, incoming.size) }
+            tickets = value; coverPreference = preference; filter = options
+            notifyDataSetChanged()
+            if (anchor != null && tickets.isNotEmpty() && (reading || model.listPosition != null)) {
+                val index = tickets.indexOfFirst { it.id == anchor.id }
+                manager?.scrollToPositionWithOffset(if (index < 0) minOf(anchor.index, tickets.lastIndex) else index, anchor.offset)
+            } else if (!sameFilter) manager?.scrollToPositionWithOffset(0, 0)
+            model.listPosition = null
         }
         fun retryFailedImages() {
             bound.filter { it.box.isAttachedToWindow }.forEach { holder ->
@@ -512,6 +593,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         inner class Holder(val box: LinearLayout, val image: ImageView, val title: TextView, val caption: TextView, val date: TextView, val meta: TextView) : RecyclerView.ViewHolder(box) {
+            var ticketId: String? = null
             val presenter = MediaPresenter(controller, imageExecutor, image, caption, compact = true)
         }
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
@@ -528,18 +610,30 @@ class MainActivity : AppCompatActivity() {
         }
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val ticket = tickets[position]; bound.add(holder)
+            if (holder.ticketId != ticket.id) {
+                holder.presenter.close()
+                holder.ticketId = ticket.id
+                holder.box.animate().cancel()
+                holder.box.alpha = 1f
+                if (ticket.id in fadeIn && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    holder.box.alpha = 0.6f
+                    holder.box.animate().alpha(1f).setDuration(180).start()
+                    fadeIn = fadeIn - ticket.id
+                }
+            }
             holder.title.text = ticket.fields.title.ifBlank { "待补充片名" }
             holder.image.contentDescription = "${holder.title.text}封面"
             val cover = ticket.coverFor(coverPreference)
             if (cover == null) (holder.image as TicketCoverView).setRatio(3, 4)
-            holder.date.text = ticket.fields.showtime.take(10).replace('-', '.').ifBlank { "日期待补充" }
+            holder.date.text = ticket.fields.showtime.take(10).replace('-', '.').ifBlank { "日期待补充 · 按录入月份归档" }
             holder.meta.text = listOf(
+                if (filter?.first.isNullOrBlank()) "" else ticket.fields.cinema,
                 if (ticket.processingStatus in listOf("ready", "not_started")) "" else Presentation.processing(ticket.processingStatus),
                 if (ticket.original.cloudStatus == "saved") "" else "原票尚未云存",
                 if (ticket.poster != null && ticket.poster.cloudStatus != "saved") "海报尚未云存" else "",
             ).filter { it.isNotBlank() }.joinToString(" · ")
             holder.meta.isVisible = holder.meta.text.isNotBlank()
-            holder.box.contentDescription = "打开${holder.title.text}详情"
+            holder.box.contentDescription = listOf("打开${holder.title.text}详情", holder.date.text, holder.meta.text).filter { it.isNotBlank() }.joinToString("，")
             holder.box.setOnClickListener { openDetail(ticket, model.route) }
             if (cover != null) holder.presenter.bind(cover, ticket.original.takeIf { coverPreference == "poster" }) else holder.presenter.close()
         }
@@ -555,7 +649,7 @@ class MainActivity : AppCompatActivity() {
         }
         override fun close() { bound.forEach { it.presenter.close() }; bound.clear() }
     }
-    private fun picture(body: LinearLayout, description: String, ref: MediaRef? = null, top: Int = Space.L, size: MediaRef? = ref, fallback: MediaRef? = null): MediaPresenter {
+    private fun picture(body: LinearLayout, description: String, ref: MediaRef? = null, top: Int = Space.L, size: MediaRef? = ref, fallback: MediaRef? = null, retained: MediaPresenter.Displayed? = null): MediaPresenter {
         val surface = rounded(R.color.mv_soft, Radius.PANEL)
         val image = (if (size != null) TicketCoverView(this).apply { setRatio(size.width, size.height) } else ImageView(this)).apply {
             contentDescription = description; scaleType = ImageView.ScaleType.FIT_CENTER; clipToOutline = true
@@ -563,21 +657,62 @@ class MainActivity : AppCompatActivity() {
                 setTint(getColor(R.color.mv_muted))
             })).apply { setLayerGravity(1, Gravity.CENTER); setLayerSize(1, dp(Size.PLACEHOLDER_ICON), dp(Size.PLACEHOLDER_ICON)) }
         }
+        if (model.route == "detail") {
+            image.contentDescription = "$description，点按放大"
+        }
         body.addView(image, LinearLayout.LayoutParams(-1, if (size != null) -2 else dp(Size.PREVIEW)).apply { topMargin = dp(top) })
         val caption = label("", Type.Caption, R.color.mv_muted)
         val status = row().apply { addView(caption, LinearLayout.LayoutParams(0, -2, 1f)) }
         body.add(status, Space.XS)
         return MediaPresenter(controller, imageExecutor, image, caption).also { presenter ->
             media.add(presenter)
+            if (model.route == "detail") image.setOnClickListener { showPhoto(presenter.displayed, description) }
             if (ref != null) {
-                presenter.bind(ref, fallback)
+                presenter.bind(ref, fallback, retained)
                 status.addView(action("重新加载图片", ButtonKind.Text) { presenter.close(); presenter.bind(ref, fallback) }.apply {
                     style(Type.Label); setPadding(dp(Space.S), 0, 0, 0)
                 })
             }
         }
     }
-    private fun openDetail(ticket: Ticket, from: String) { model.detailFrom = from; model.detailId = ticket.id; navigate("detail") }
+    private fun showPhoto(source: MediaPresenter.Displayed?, title: String) {
+        if (source == null) {
+            Toast.makeText(this, "请等图片加载完成再试。", Toast.LENGTH_SHORT).show()
+            return
+        }
+        zoomDialog?.dismiss()
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+        val photo = TicketZoomView(this).apply {
+            setImageBitmap(source.bitmap)
+            contentDescription = "$title，双指缩放，双击复位"
+        }
+        val layout = column().apply {
+            ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+            addWrapped(action("关闭大图", ButtonKind.Text) { dialog.dismiss() }, gravity = Gravity.END)
+            addView(photo, LinearLayout.LayoutParams(-1, 0, 1f))
+            add(row().apply {
+                gravity = Gravity.CENTER
+                addView(action("缩小", ButtonKind.Text) { photo.scaleBy(0.75f) })
+                addView(action("复位", ButtonKind.Text) { photo.reset() })
+                addView(action("放大", ButtonKind.Text) { photo.scaleBy(1.5f) })
+            })
+        }
+        dialog.setContentView(layout)
+        dialog.setOnDismissListener { photo.setImageDrawable(null); if (zoomDialog === dialog) zoomDialog = null }
+        zoomHash = source.hash
+        zoomDialog = dialog
+        dialog.show()
+    }
+
+    private fun openDetail(ticket: Ticket, from: String) {
+        model.listPosition = adapter?.position()
+        model.detailScroll = 0; model.originalExpanded = false
+        model.detailFrom = from; model.detailId = ticket.id; navigate("detail")
+    }
     private fun backAction(title: String, route: String): MaterialButton = action(title, ButtonKind.Quiet) { navigate(route) }.apply {
         contentDescription = "返回$title"; setIconResource(R.drawable.ic_chevron_left); iconPadding = dp(Space.XS)
         setPadding(0, 0, dp(Space.S), 0)
@@ -591,15 +726,27 @@ class MainActivity : AppCompatActivity() {
             }
         }.also { body.add(it, Space.M) }
     }
-    private fun detailScreen(state: AppState) {
+    private fun detailScreen(state: AppState, retained: MediaPresenter.Displayed?) {
         val body = scrollColumn()
         body.addWrapped(backAction(routeTitle(model.detailFrom), model.detailFrom))
         val ticket = state.tickets.find { it.id == model.detailId }
         if (ticket == null) { body.add(label("这张电影票已不存在。", color = R.color.mv_muted), Space.XL); return }
         body.add(pageTitle(ticket.fields.title.ifBlank { "待补充片名" }), Space.XS)
+        body.add(label(listOf(ticket.fields.showtime.replace('T', ' ').ifBlank { "日期待补充" }, ticket.fields.cinema)
+            .filter { it.isNotBlank() }.joinToString(" · "), color = R.color.mv_muted), Space.S)
+        body.add(action("编辑电影票", ButtonKind.Primary) { model.afterDraftRoute = "detail"; model.awaitingDraft = true; controller.editDraft(ticket.id) }, Space.M)
+        if (ticket.processingStatus in setOf("queued", "ocr", "poster", "no_match", "failed")) {
+            val hint = when (ticket.processingStatus) {
+                "no_match" -> "未匹配海报，原票已保留。可修改片名后重试。"
+                "failed" -> "自动处理未完成，原票已保留。"
+                else -> "原票已保存 · ${Presentation.processing(ticket.processingStatus)}，可先离开。"
+            }
+            body.add(label(hint, Type.Caption), Space.M)
+        }
         addCoverNotice(body)
-        picture(body, "电影封面", ticket.coverFor(state.coverPreference), fallback = ticket.original.takeIf { state.coverPreference == "poster" })
-        infoPanel(body, "电影票信息", listOf("片名", "影院", "影厅", "座位", "放映时间").zip(ticket.fields.copy(showtime = ticket.fields.showtime.replace('T', ' ')).values()))
+        detailCover = picture(body, "电影封面", ticket.coverFor(state.coverPreference),
+            fallback = ticket.original.takeIf { state.coverPreference == "poster" }, retained = retained)
+        infoPanel(body, "电影票信息", listOf("影厅" to ticket.fields.hall, "座位" to ticket.fields.seat))
         val saved = infoPanel(body, "保存状态", listOfNotNull("自动处理" to Presentation.processing(ticket.processingStatus),
             "原票" to Presentation.cloud(ticket.original.cloudStatus), ticket.poster?.let { "海报" to Presentation.cloud(it.cloudStatus) }))
         ticket.processingError?.takeIf { it.isNotBlank() }?.let { saved.addDivider(); saved.add(label(it, color = R.color.mv_error).apply { setPadding(0, dp(Space.M), 0, dp(Space.M)) }) }
@@ -618,17 +765,31 @@ class MainActivity : AppCompatActivity() {
         if (ticket.poster != null && state.coverPreference == "poster") {
             val original = column(); original.visibility = View.GONE; var presenter: MediaPresenter? = null
             val toggle = action("查看原票照片", ButtonKind.Text) {}
-            toggle.setOnClickListener {
-                if (original.isVisible) { original.visibility = View.GONE; presenter?.close(); toggle.text = "查看原票照片" }
-                else { original.visibility = View.VISIBLE; if (presenter == null) presenter = picture(original, "原票照片", top = Space.M, size = ticket.original); presenter?.bind(ticket.original); toggle.text = "收起原票照片" }
+            fun displayOriginal(expand: Boolean) {
+                model.originalExpanded = expand
+                original.isVisible = expand
+                toggle.text = if (expand) "收起原票照片" else "查看原票照片"
+                if (expand) {
+                    if (presenter == null) presenter = picture(original, "原票照片", top = Space.M, size = ticket.original)
+                    presenter?.bind(ticket.original)
+                } else presenter?.close()
             }
+            toggle.setOnClickListener { displayOriginal(!original.isVisible) }
             body.add(toggle, Space.XL); body.add(original)
+            if (model.originalExpanded) displayOriginal(true)
         }
-        body.add(action("编辑电影票", ButtonKind.Primary) { model.awaitingDraft = true; controller.editDraft(ticket.id) }, Space.XL)
         if (ticket.processingStatus in listOf("failed", "no_match")) body.add(action("重试自动处理") { controller.retryProcessing(ticket.id) }, Space.M)
         body.add(action("删除电影票", ButtonKind.Danger) {
-            MaterialAlertDialogBuilder(this).setTitle("删除这张电影票？").setMessage("删除会同步到同账号的其他设备。").setNegativeButton("取消", null)
-                .setPositiveButton("删除") { _, _ -> controller.deleteTicket(ticket.id) }.show()
+            val owner = account ?: return@action
+            deleteDialog?.dismiss()
+            deleteDialog = MaterialAlertDialogBuilder(this).setTitle("删除这张电影票？").setMessage(
+                "将删除《${ticket.fields.title.ifBlank { "待补充片名" }}》${ticket.fields.showtime.replace('T', ' ')} ${ticket.fields.cinema}。同一账号的其他设备也将移除这张票，无法撤销。"
+            ).setNegativeButton("取消", null)
+                .setPositiveButton("删除") { _, _ ->
+                    val live = controller.snapshot()
+                    if (live.session?.userId == owner && model.detailId == ticket.id &&
+                        live.tickets.any { it.id == ticket.id && it.version == ticket.version }) controller.deleteTicket(ticket.id)
+                }.show()
         }, Space.M)
     }
     private fun editorScreen(state: AppState) {
@@ -637,7 +798,7 @@ class MainActivity : AppCompatActivity() {
         binding.content.addView(layout.root, ViewGroup.LayoutParams(-1, -1))
         val body = layout.body; val draft = state.draft ?: run { body.add(label("正在准备录入…", color = R.color.mv_muted), Space.XL); return }
         body.add(pageTitle(if (draft.ticketId == null) "录入电影票" else "编辑电影票"), Space.S)
-        body.add(label("原票照片为必需，其他信息可稍后填写；自动识别不会覆盖你的手动修改。", color = R.color.mv_muted), Space.S)
+        body.add(label("请选择原票照片。以下信息均为选填，自动识别会保留手动修改。", color = R.color.mv_muted), Space.S)
         editorPhoto = picture(body, "待保存的原票照片", top = Space.XL)
         editorPhotoButton = action("选择或替换原票照片") {
             model.updatePickerOpen = true; updateInstallGuard()
@@ -678,10 +839,16 @@ class MainActivity : AppCompatActivity() {
         editorDate?.isEnabled = !draft.pendingConfirmation && state.busy.isBlank()
         editorPhotoButton?.isEnabled = !draft.pendingConfirmation && state.busy.isBlank()
         editorSave?.isEnabled = state.busy.isBlank() && (draft.hasPhoto || draft.ticketId != null)
-        editorSave?.text = if (draft.pendingConfirmation) "核对并重试保存" else "保存电影票"
+        editorSave?.text = when {
+            state.busy.startsWith("正在上传") -> "正在上传原票"
+            state.busy.startsWith("正在确认") -> "正在确认保存"
+            draft.pendingConfirmation -> "核对并重试保存"
+            else -> "保存电影票"
+        }
         editorStatus?.text = when {
             draft.pendingConfirmation -> "保存结果尚未确认。请核对后重试，系统会先检查之前的提交，避免重复保存。"
             draft.hasPhoto -> "选中：${draft.photoName}"
+            draft.ticketId != null && draft.fields == draft.initialFields -> "保留原票照片 · 尚未修改"
             draft.ticketId != null -> "保留原票照片"
             else -> "请先选择一张原票照片"
         }
@@ -702,9 +869,16 @@ class MainActivity : AppCompatActivity() {
             }, date.hour, date.minute, true).show()
         }, date.year, date.monthValue - 1, date.dayOfMonth).show()
     }
-    private fun leaveDraft(destination: String = "library") {
+    private fun leaveDraft(destination: String = model.afterDraftRoute) {
         if (controller.snapshot().draft?.pendingConfirmation == true) {
             MaterialAlertDialogBuilder(this).setTitle("请先核对保存结果").setMessage("上次提交可能已经保存。请使用“核对并重试保存”，确认结果后再离开。").setPositiveButton("继续核对", null).show()
+            return
+        }
+        val draft = controller.snapshot().draft
+        val untouched = draft != null && !draft.hasPhoto && draft.fields == draft.initialFields &&
+            editorFields.map { it.text.toString() } == draft.initialFields.values().take(4) && editorDateValue == draft.initialFields.showtime
+        if (untouched && controller.snapshot().busy.isBlank()) {
+            model.afterDraftRoute = destination; controller.discardDraft()
             return
         }
         MaterialAlertDialogBuilder(this).setTitle("放弃未保存的修改？").setMessage("返回后，本次选择的原票照片和填写内容将被丢弃。").setNegativeButton("继续编辑", null)
@@ -729,7 +903,7 @@ class MainActivity : AppCompatActivity() {
         addCoverNotice(body)
         if (state.tickets.isEmpty()) body.add(label(if (state.ready) "还没有电影票。录入后，这里会显示最近添加和按月回看。" else "正在同步票夹…", color = R.color.mv_muted), Space.XL)
         else {
-            body.addWrapped(sectionLink("最近添加") { navigate("library") }, Space.L)
+            body.addWrapped(sectionLink("最近添加") { model.libraryQuery = ""; model.librarySort = 0; model.listPosition = null; navigate("library") }, Space.L)
             val strip = row().apply { gravity = Gravity.TOP; setPadding(dp(Space.PAGE), 0, dp(Space.PAGE), 0) }
             val recent = state.tickets.take(RECENT_LIMIT)
             recent.forEachIndexed { index, ticket ->
@@ -739,6 +913,10 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(Space.XS); marginStart = -dp(Space.PAGE); marginEnd = -dp(Space.PAGE) })
 
             body.add(sectionTitle("按月回看"), Space.XL)
+            if (months.size > MONTH_LIMIT) body.addWrapped(action(if (model.allMonths) "收起月份" else "全部 ${months.size} 个月份", ButtonKind.Text) {
+                model.allMonths = !model.allMonths
+                navigate("mine")
+            })
             months.entries.take(MONTH_LIMIT).chunked(2).forEachIndexed { index, pair ->
                 body.add(row().apply {
                     gravity = Gravity.TOP
@@ -747,6 +925,11 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (pair.size == 1) addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 0, 1f).apply { marginStart = dp(Space.M) })
                 }, if (index == 0) Space.M else Space.L)
+            }
+            if (model.allMonths) months.entries.drop(MONTH_LIMIT).forEach { (month, tickets) ->
+                body.add(sectionLink("${Presentation.monthLabel(month)} · ${tickets.size} 张") {
+                    model.month = month; model.listPosition = null; navigate("month")
+                }, Space.S)
             }
         }
 
@@ -789,7 +972,7 @@ class MainActivity : AppCompatActivity() {
     private fun monthCard(month: String, tickets: List<Ticket>): LinearLayout = column().apply {
         val title = Presentation.monthLabel(month)
         isClickable = true; isFocusable = true; foreground = ripple(); contentDescription = "查看${title}的${tickets.size}张电影票"
-        setOnClickListener { model.month = month; navigate("month") }
+        setOnClickListener { model.month = month; model.listPosition = null; navigate("month") }
         val card = this
         val description = contentDescription
         val problems = mutableMapOf<String, String>()
@@ -842,10 +1025,17 @@ class MainActivity : AppCompatActivity() {
                 add(label(state.coverPreferenceError.ifBlank { "正在读取封面设置…" }), Space.M)
                 add(action("读取封面设置", clicked = controller::refreshCoverPreference), Space.M)
             } else {
-                add(label(if (preference == "poster") "当前：展示电影海报" else "当前：仅展示原票照片"), Space.M)
-                add(action(if (preference == "poster") "切换为仅展示原票照片" else "切换为展示电影海报") {
-                    controller.setCoverPreference(if (preference == "poster") "original" else "poster")
+                add(label("另一台设备将在下次同步设置后切换。", Type.Caption, R.color.mv_muted), Space.S)
+                add(row().apply {
+                    listOf("poster" to "电影海报", "original" to "原票照片").forEach { (value, title) ->
+                        val selected = preference == value
+                        val button = action(title, if (selected) ButtonKind.Primary else ButtonKind.Secondary) {
+                            if (!selected) controller.setCoverPreference(value)
+                        }.apply { isSelected = selected }
+                        addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(Space.XS) })
+                    }
                 }, Space.M)
+                if (state.coverPreferenceError.isNotBlank()) add(action("重试读取封面设置", ButtonKind.Text) { controller.refreshCoverPreference() }, Space.S)
             }
         }, Space.M)
         body.add(sectionTitle("登录方式"), Space.XL)
@@ -881,6 +1071,10 @@ class MainActivity : AppCompatActivity() {
     }
     private fun syncScreen(state: AppState) {
         val body = subPage("同步与设备")
+        if (state.lastSyncMillis > 0) {
+            val at = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(state.lastSyncMillis))
+            body.add(label("上次同步 $at", Type.Caption, R.color.mv_muted), Space.M)
+        }
         body.add(sectionTitle("本机图片缓存"), Space.XL)
         body.add(panel().apply {
             setPadding(dp(Space.L), dp(Space.L), dp(Space.L), dp(Space.XS))
@@ -923,8 +1117,8 @@ class MainActivity : AppCompatActivity() {
         }, Space.M)
 
         if (state.peer.transfers.isNotEmpty()) {
-            body.add(sectionTitle("最近传输"), Space.XL)
-            body.add(panel().apply {
+            val details = panel().apply {
+                isVisible = model.transferDetails
                 state.peer.transfers.take(50).forEachIndexed { index, transfer ->
                     if (index > 0) addDivider()
                     add(column().apply {
@@ -934,7 +1128,15 @@ class MainActivity : AppCompatActivity() {
                         if (transfer.error.isNotBlank()) add(label(transfer.error, Type.Caption, R.color.mv_error), Space.XS)
                     })
                 }
-            }, Space.M)
+            }
+            val toggle = action(if (details.isVisible) "收起传输详情" else "传输详情", ButtonKind.Text) {}
+            toggle.setOnClickListener {
+                model.transferDetails = !model.transferDetails
+                details.isVisible = model.transferDetails
+                toggle.text = if (details.isVisible) "收起传输详情" else "传输详情"
+            }
+            body.add(toggle, Space.XL)
+            body.add(details, Space.M)
         }
 
         body.add(panel().apply {
@@ -962,11 +1164,7 @@ class MainActivity : AppCompatActivity() {
                 UpdateAction.RETRY -> model.updates.retryFresh()
                 UpdateAction.CANCEL -> model.updates.cancel()
                 UpdateAction.MOBILE -> model.updates.retryFresh(metered = true, expectedIdentity = identity)
-                UpdateAction.INSTALL -> {
-                    val state = model.updates.state
-                    val expected = if (state.status is UpdateStatus.Ready) identity else state.heldIdentity ?: identity
-                    if (expected != null) chooseInstall(expected)
-                }
+                UpdateAction.INSTALL -> if (identity != null) chooseInstall(identity)
             }
         }
         updatePanels += panel; panel.render(model.updates.state); body.add(panel, Space.M)
@@ -1021,11 +1219,9 @@ class MainActivity : AppCompatActivity() {
             .setMessage("系统需要允许此应用安装已核验的更新包。授权后会返回并继续安装，也可以稍后在应用更新中继续。")
             .setNegativeButton("稍后") { _, _ -> model.updates.defer(expected) }
             .setPositiveButton("前往授权") { _, _ ->
-                binding.root.post {
-                    if (!isFinishing && !isDestroyed && updateInstallGuard().allows(manual = true)) {
-                        model.updates.requestInstall(manual = true, sourceAllowed = packageManager.canRequestPackageInstalls(), expected = expected)
-                    }
-                }
+                pendingPermission = expected
+                // Focus can return after the dialog dismiss callback. Recheck on window focus as well.
+                binding.root.post { if (!isFinishing && !isDestroyed) considerUpdateInstall() }
             }.show()
     }
 
@@ -1036,6 +1232,20 @@ class MainActivity : AppCompatActivity() {
         if (guard.resumed && guard.focused && model.updates.takeUpgradeConfirmation())
             Toast.makeText(this, "已更新至 ${update.version}", Toast.LENGTH_SHORT).show()
         val banner = binding.updateOffer
+        val permission = pendingPermission
+        if (permission != null && guard.focused && guard.resumed && !update.busy) {
+            pendingPermission = null
+            if (guard.allows(manual = true) && update.command == null &&
+                (permission == update.candidateIdentity || permission == update.heldIdentity)) {
+                model.updates.requestInstall(manual = true, sourceAllowed = packageManager.canRequestPackageInstalls(), expected = permission)
+                return
+            }
+            Toast.makeText(this, "当前状态已改变，请再次确认更新。", Toast.LENGTH_SHORT).show()
+        }
+        val preserveOffer = banner.isVisible && offeredUpdate == update.candidateIdentity && update.busy &&
+            guard.allows(manual = false) && update.automaticAllowed && update.status is UpdateStatus.Ready && update.error.isBlank()
+        for (index in 0 until banner.childCount) banner.getChildAt(index).isEnabled = !update.busy
+        if (preserveOffer) return
         val eligible = guard.shouldRequest(update.status is UpdateStatus.Ready, update.busy, update.command != null,
             update.automaticAllowed, update.continuePermission, update.error.isNotBlank())
         val identity = update.candidateIdentity
@@ -1053,12 +1263,26 @@ class MainActivity : AppCompatActivity() {
             val title = label("新版本 ${update.target} 已准备好", Type.Label)
             title.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             banner.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-            banner.addView(action("稍后", ButtonKind.Text) { model.updates.defer(identity) })
+            banner.addView(action("稍后", ButtonKind.Text) {
+                model.updates.defer(identity)
+                Toast.makeText(this, "可在“我的 → 关于与隐私”继续安装或检查新版。", Toast.LENGTH_LONG).show()
+            })
             banner.addView(action("安装", ButtonKind.Text) { chooseInstall(identity) })
         }
         banner.visibility = View.VISIBLE
     }
 
+    private fun passwordToggle(password: EditText): MaterialButton {
+        val toggle = action("显示密码", ButtonKind.Text) {}
+        toggle.setOnClickListener {
+            val show = password.transformationMethod != null
+            val end = password.selectionEnd
+            password.transformationMethod = if (show) null else android.text.method.PasswordTransformationMethod.getInstance()
+            password.setSelection(end.coerceIn(0, password.length()))
+            toggle.text = if (show) "隐藏密码" else "显示密码"
+        }
+        return toggle
+    }
     private fun accountPasswordDialog(mode: String, fixedEmail: String? = null) {
         val fields = column().apply { setPadding(dp(Space.L), dp(Space.S), dp(Space.L), 0) }
         val email = input("邮箱", 254).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS; setText(fixedEmail.orEmpty()); isEnabled = fixedEmail == null }
@@ -1070,6 +1294,7 @@ class MainActivity : AppCompatActivity() {
         fields.add(label("邮箱", Type.Label)); fields.add(email, Space.S)
         if (mode == "confirm") { fields.add(label("邮件验证码", Type.Label), Space.M); fields.add(code, Space.S) }
         fields.add(label(password.hint.toString(), Type.Label), Space.M); fields.add(password, Space.S)
+        fields.addWrapped(passwordToggle(password), gravity = Gravity.END)
         fields.add(label(if (mode == "register") "密码需为 8–128 个字符，不限制字符组合。" else if (mode == "confirm") "请输入刚设置的密码。" else "请输入已有邮箱密码。", Type.Caption), Space.S)
         accountDialog?.dismiss()
         val builder = MaterialAlertDialogBuilder(this).setTitle(if (mode == "confirm") "验证并添加邮箱密码" else if (mode == "link") "绑定已有邮箱密码" else "添加新邮箱密码")

@@ -69,8 +69,9 @@ data class MediaLoad(val file: File? = null, val status: String, val source: Str
 data class DraftView(
     val ticketId: String?, val fields: TicketFields, val hasPhoto: Boolean, val photoName: String,
     val operationId: String, val uploadId: String, val pendingConfirmation: Boolean = false,
-    val previewFile: File? = null,
+    val previewFile: File? = null, val initialFields: TicketFields = fields,
 )
+class LibraryFeedback(val text: String)
 data class AppState(
     val session: Session? = null, val tickets: List<Ticket> = emptyList(), val ready: Boolean = false,
     val connected: Boolean = false, val cursor: Long = 0, val busy: String = "", val error: String = "",
@@ -80,7 +81,8 @@ data class AppState(
     /** Exact submission acknowledged by the server. */
     val completedAuth: AuthSubmission? = null,
     val coverPreference: String? = null,
-    val coverPreferenceError: String = "",
+    val coverPreferenceError: String = "", val lastSyncMillis: Long = 0,
+    val feedback: LibraryFeedback? = null,
 )
 
 /** UI calls are non-blocking. Listener/media callbacks are delivered on the main thread. */
@@ -89,6 +91,7 @@ interface AppController : Closeable {
     fun subscribe(listener: (AppState) -> Unit): Closeable
     fun setForeground(foreground: Boolean)
     fun refresh()
+    fun refreshLibrary() = refresh()
     fun login(email: String, password: String)
     fun register(submission: AuthSubmission, password: String)
     fun confirmEmail(email: String, code: String)

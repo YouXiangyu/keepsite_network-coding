@@ -53,6 +53,13 @@ fun Context.label(value: String, type: Type = Type.Body, color: Int = R.color.mv
 enum class ButtonKind { Primary, Secondary, Text, Quiet, Danger }
 
 private class ActionButton(context: Context) : MaterialButton(context) {
+    override fun setPressed(pressed: Boolean) {
+        super.setPressed(pressed)
+        if (isAttachedToWindow && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            val factor = if (pressed) 0.974f else 1f
+            animate().scaleX(factor).scaleY(factor).setDuration(95).start()
+        }
+    }
     override fun setEnabled(enabled: Boolean) { super.setEnabled(enabled); alpha = if (enabled) 1f else Size.DISABLED_ALPHA }
 }
 fun Context.action(value: String, kind: ButtonKind = ButtonKind.Secondary, clicked: () -> Unit): MaterialButton = ActionButton(this).apply {

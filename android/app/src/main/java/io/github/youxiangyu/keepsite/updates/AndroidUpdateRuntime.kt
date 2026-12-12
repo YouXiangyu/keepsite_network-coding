@@ -19,7 +19,7 @@ data class UpdateUiState(val status: UpdateStatus = UpdateStatus.Current, val bu
                          val automaticAllowed: Boolean = false, val installationFailure: Boolean = false, val checked: Boolean = false,
                          val installNotice: String = "", val heldIdentity: String? = null, val candidateBytes: Long = 0,
                          val knownUpdate: Boolean = false, val target: String = "", val notes: String = "",
-                         val verifying: Boolean = false, val metered: Boolean = false)
+                         val verifying: Boolean = false, val metered: Boolean = false, val heldVersion: String = "")
 
 /** Only update IO uses this worker; business repository and auth rendering remain independent. */
 class AndroidUpdateRuntime(context: Context) : Closeable {
@@ -100,7 +100,11 @@ class AndroidUpdateRuntime(context: Context) : Closeable {
     fun requestInstall(manual: Boolean, sourceAllowed: Boolean, expected: String?) = submit {
         if (!foreground || !guard.allows(manual) || command != null) return@submit
         reconcile()
-        val selected = currentReady() ?: return@submit
+        val selected = currentReady()
+        if (selected == null) {
+            failure = "安装包已不可用，请重新检查更新。"
+            return@submit
+        }
         val (candidate, record) = selected.snapshot.checked()
         if (expected == null || expected != candidate.identity) {
             failure = "安装包已变化，请重新确认版本。"
@@ -216,13 +220,15 @@ class AndroidUpdateRuntime(context: Context) : Closeable {
             HandoffKind.RETURNED -> "尚未确认安装结果，可再次安装。"
             null -> if (held != null) "尚未确认安装结果，可再次安装。" else ""
         }
-        val display = candidate ?: held?.snapshot?.checked()
+        val previous = held?.snapshot?.checked()
+        val display = candidate ?: previous
         val update = UpdateUiState(status, pending.get() > 0, failure, identity, held,
             saved.active?.kind == HandoffKind.GRANTED, command, automaticAllowed = failure.isBlank() && identity != null && identity !in saved.offered,
             installationFailure = installationFailure, checked = checked, installNotice = notice, heldIdentity = heldIdentity,
             candidateBytes = display?.first?.apk?.bytes ?: 0, knownUpdate = display?.second != null,
             target = display?.second?.versionName ?: display?.first?.tag.orEmpty(),
-            notes = display?.first?.notes.orEmpty(), metered = entry?.entry?.metered == true)
+            notes = display?.first?.notes.orEmpty(), metered = entry?.entry?.metered == true,
+            heldVersion = previous?.second?.versionName ?: previous?.first?.tag.orEmpty())
         main.post { if (!closed.get()) { state = update; listeners.forEach { it(update) } } }
     }
     @Synchronized override fun close() {

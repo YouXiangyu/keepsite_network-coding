@@ -2,6 +2,7 @@ package io.github.youxiangyu.keepsite.updates
 
 import android.content.Context
 import android.view.View
+import androidx.core.view.isVisible
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.app.DownloadManager
@@ -37,16 +38,17 @@ class UpdatePanel(context: Context, private val action: (UpdateAction, String?) 
     private val summary = context.label("", Type.Caption)
     private val full = context.label("", Type.Caption)
     private val expand = context.action("完整说明", ButtonKind.Text) {
-        full.visibility = if (full.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        full.isVisible = !full.isVisible
         updateNotesLabel()
     }
     private var identity: String? = null
+    private var heldIdentity: String? = null
     private var primaryAction = UpdateAction.CHECK
     private var secondaryAction = UpdateAction.MOBILE
     private val primary = context.action("检查更新", ButtonKind.Text) { action(primaryAction, identity) }
-    private val secondary = context.action("本次使用移动网络", ButtonKind.Text) { action(secondaryAction, identity) }
+    private val secondary = context.action("本次使用移动网络", ButtonKind.Text) { action(secondaryAction, if (secondaryAction == UpdateAction.INSTALL) heldIdentity else identity) }
     private fun updateNotesLabel() {
-        expand.text = if (full.visibility == View.VISIBLE) "收起说明" else "完整说明"
+        expand.text = if (full.isVisible) "收起说明" else "完整说明"
     }
     init {
         orientation = VERTICAL; background = context.rounded(R.color.mv_soft, Radius.CONTROL)
@@ -67,14 +69,15 @@ class UpdatePanel(context: Context, private val action: (UpdateAction, String?) 
             updateNotesLabel()
         }
         identity = next
-        version.text = "应用更新 · 当前 ${state.version}" +
-            if (state.target.isBlank()) "" else " → ${state.target} · ${updateSize(state.candidateBytes)}"
+        heldIdentity = state.heldIdentity
+        version.text = if (state.target.isBlank()) context.getString(R.string.update_current, state.version)
+            else context.getString(R.string.update_target, state.version, state.target, updateSize(state.candidateBytes))
         summary.text = updateHighlights(state.notes)
         summary.visibility = if (summary.text.isBlank()) View.GONE else View.VISIBLE
         expand.visibility = if (state.notes.isBlank()) View.GONE else View.VISIBLE
         progress.visibility = View.GONE
         var alternate = false
-        secondaryAction = UpdateAction.MOBILE; secondary.text = "本次用流量下载 ${updateSize(state.candidateBytes)}"
+        secondaryAction = UpdateAction.MOBILE; secondary.text = context.getString(R.string.update_metered, updateSize(state.candidateBytes))
         val sameHeld = state.held != null && (state.candidateIdentity == null || state.candidateIdentity == state.heldIdentity)
         when {
             state.verifying -> {
@@ -85,11 +88,19 @@ class UpdatePanel(context: Context, private val action: (UpdateAction, String?) 
             state.error.isNotBlank() -> {
                 detail.text = state.error; primaryAction = if (state.installationFailure) UpdateAction.INSTALL else UpdateAction.RETRY
                 primary.text = if (primaryAction == UpdateAction.INSTALL) "再次安装" else "重新检查"
-                if (state.held != null && !state.installationFailure) { alternate = true; secondaryAction = UpdateAction.INSTALL; secondary.text = "安装已下载版本" }
+                if (primaryAction == UpdateAction.INSTALL && state.status !is UpdateStatus.Ready) {
+                    identity = heldIdentity
+                    primary.text = context.getString(R.string.update_retry_install, state.heldVersion)
+                }
+                if (state.held != null && !state.installationFailure &&
+                    (sameHeld || state.status !is UpdateStatus.Ready)) {
+                    alternate = true; secondaryAction = UpdateAction.INSTALL
+                    secondary.text = context.getString(R.string.update_resume_install, state.heldVersion)
+                }
             }
             state.status is UpdateStatus.Ready || sameHeld && state.status !is UpdateStatus.Transferring -> {
                 detail.text = if (sameHeld && state.installNotice.isNotBlank()) state.installNotice else "安装包已就绪，可由系统完成安装。"
-                primaryAction = UpdateAction.INSTALL; primary.text = if (state.held != null) "继续安装" else "安装更新"
+                primaryAction = UpdateAction.INSTALL; primary.text = if (sameHeld) "继续安装" else "安装更新"
                 alternate = true; secondaryAction = UpdateAction.CHECK; secondary.text = "检查更新"
             }
             state.status is UpdateStatus.Transferring -> {
@@ -101,7 +112,8 @@ class UpdatePanel(context: Context, private val action: (UpdateAction, String?) 
                 percent?.let { progress.setProgress(it, true) }
                 val total = if (task.total > 0) " / ${updateSize(task.total)}" else ""
                 val label = if (waiting) "等待可用网络" else "后台下载中"
-                detail.text = "$label · ${updateSize(task.downloaded.coerceAtLeast(0))}$total" + (percent?.let { " · $it%" } ?: "")
+                detail.text = context.getString(R.string.update_progress, label, updateSize(task.downloaded.coerceAtLeast(0)),
+                    total, percent?.let { " · $it%" }.orEmpty())
                 primaryAction = UpdateAction.CANCEL; primary.text = "取消下载"
                 alternate = !state.metered && task.phase == DownloadPhase.PAUSED &&
                     task.reason == DownloadManager.PAUSED_QUEUED_FOR_WIFI
@@ -119,7 +131,7 @@ class UpdatePanel(context: Context, private val action: (UpdateAction, String?) 
                 primaryAction = UpdateAction.RETRY; primary.text = "重试"
             }
             state.status is UpdateStatus.Available -> {
-                detail.text = "${if (state.knownUpdate) "发现新版本" else "发现可下载的安装包"}（${state.candidateBytes / (1024 * 1024)} MiB）。"
+                detail.setText(if (state.knownUpdate) R.string.update_available else R.string.update_candidate)
                 primaryAction = UpdateAction.RETRY; primary.text = "下载更新"
             }
             else -> {

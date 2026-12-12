@@ -64,7 +64,7 @@ class AppRepository(context: Context) : AppController {
     ) {
         val awaitingConfirmation get() = pending || uploadPending
         fun view() = DraftView(ticketId, fields, photo != null, if (photo != null) "已选择原票照片" else "",
-            operationId, uploadId, awaitingConfirmation, photo)
+            operationId, uploadId, awaitingConfirmation, photo, initialFields)
     }
 
     private fun current(expected: Long) = !closed && expected == api.epoch()
@@ -145,6 +145,19 @@ class AppRepository(context: Context) : AppController {
         }
     }
     override fun refresh() = refresh(api.epoch())
+    override fun refreshLibrary() = run("正在刷新票夹") { expected ->
+        val before = state.tickets.associate { it.id to it.version }
+        val owner = accountId ?: return@run
+        val session = Wire.session(api.json("/api/auth/session", authenticated = false))
+        guard(expected); install(session, expected)
+        if (!session.authenticated || !foreground) return@run
+        synchronize(expected)
+        if (owner != accountId) return@run
+        val after = state.tickets.associate { it.id to it.version }
+        val changes = (before.keys + after.keys).count { before[it] != after[it] }
+        val result = if (changes == 0) "已是最新" else "更新了 $changes 张"
+        publish(expected) { it.copy(feedback = LibraryFeedback(result)) }
+    }
     private fun refresh(expected: Long, owner: SyncEvents? = null) = run(expected = expected,
         allowed = { owner == null || events === owner && foreground }) {
         val session = Wire.session(api.json("/api/auth/session", authenticated = false))
@@ -207,7 +220,7 @@ class AppRepository(context: Context) : AppController {
         cache?.setRefs(value.tickets.flatMap { listOfNotNull(it.original, it.poster) })
         guard(expected)
         publish { it.copy(tickets = value.tickets.sortedWith(compareByDescending<Ticket> { ticket -> ticket.createdAt }.thenBy { ticket -> ticket.id }),
-            ready = true, cursor = value.cursor, capabilities = value.capabilities, error = "") }
+            ready = true, lastSyncMillis = System.currentTimeMillis(), cursor = value.cursor, capabilities = value.capabilities, error = "") }
         events?.align(value.serverId)
         cache?.refresh()
     }
@@ -248,7 +261,10 @@ class AppRepository(context: Context) : AppController {
                 try {
                     val value = api.withScope(expected) { checkedCoverPreference(api.json("/api/account/cover-preference")) }
                     publish(expected, predicate = { valid() && (state.coverPreference != value || state.coverPreferenceError.isNotEmpty()) }) {
-                        it.copy(coverPreference = value, coverPreferenceError = "")
+                        it.copy(coverPreference = value, coverPreferenceError = "",
+                            feedback = if (it.coverPreference != null && it.coverPreference != value)
+                                LibraryFeedback("已同步封面设置 · " + if (value == "poster") "电影海报" else "原票照片")
+                            else it.feedback)
                     }
                 } catch (_: CancellationException) {
                 } catch (failure: Exception) {
@@ -272,7 +288,7 @@ class AppRepository(context: Context) : AppController {
         try {
             val saved = checkedCoverPreference(api.json("/api/account/cover-preference", "PUT", JSONObject().put("coverPreference", value)))
             guard(expected)
-            publish(expected) { it.copy(coverPreference = saved, coverPreferenceError = "") }
+            publish(expected) { it.copy(coverPreference = saved, coverPreferenceError = "", feedback = LibraryFeedback("封面偏好已保存")) }
         } finally {
             synchronized(lock) { coverGeneration++; coverWriting = false }
         }
@@ -457,6 +473,7 @@ class AppRepository(context: Context) : AppController {
         if (active.ticketId != null && fields.length() == 0 && active.photo == null) throw ApiFailure(message = "还没有修改内容。")
         val body = JSONObject().put("operationId", active.operationId).put("fields", fields)
         if (active.photo != null) {
+            publish(expected) { it.copy(busy = "正在上传或核对原票") }
             val uploaded = prepareDraftUpload(prepare = {
                 var result = active.uploaded
                 if (result == null) {
@@ -484,6 +501,7 @@ class AppRepository(context: Context) : AppController {
         val method: String
         if (active.ticketId == null) { path = "/api/tickets"; method = "POST"; body.put("id", active.createId) }
         else { path = "/api/tickets/${active.ticketId}"; method = "PATCH" }
+        publish(expected) { it.copy(busy = "正在确认保存") }
         active = active.copy(pending = true); setDraft(active)
         confirmDraftSubmission(active.operationId,
             write = { api.json(path, method, body) },
