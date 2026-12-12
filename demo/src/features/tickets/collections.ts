@@ -3,7 +3,7 @@ import { validShowtime, type Ticket } from '../../data';
 export const RECENT_TICKET_LIMIT = 10;
 export const HOME_MONTH_LIMIT = 6;
 export const MONTH_PREVIEW_LIMIT = 2;
-export type TicketOrder = 'recent' | 'oldest';
+export type TicketOrder = 'recent' | 'oldest' | 'showtime';
 export interface MonthCollection { month: string; label: string; tickets: Ticket[] }
 
 /** Showtime is a local wall clock, not an instant to convert between time zones. */
@@ -23,6 +23,11 @@ export function monthLabel(month: string): string | null {
 
 export function orderedTickets(tickets: readonly Ticket[], order: TicketOrder = 'recent'): Ticket[] {
   return tickets.filter(ticket => ticket.deletedAt === null).sort((a, b) => {
+    if (order === 'showtime') {
+      const left = validShowtime(a.fields.showtime) ? a.fields.showtime : '';
+      const right = validShowtime(b.fields.showtime) ? b.fields.showtime : '';
+      if (left !== right) return left > right ? -1 : 1;
+    }
     const aValid = Number.isSafeInteger(a.createdAt), bValid = Number.isSafeInteger(b.createdAt);
     if (aValid !== bValid) return aValid ? -1 : 1;
     if (aValid && a.createdAt !== b.createdAt) return (a.createdAt < b.createdAt ? -1 : 1) * (order === 'oldest' ? 1 : -1);

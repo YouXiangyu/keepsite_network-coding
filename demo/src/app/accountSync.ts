@@ -59,6 +59,15 @@ export class AccountSync implements AccountEventPort {
   private background(force: boolean, target = 0) {
     void this.catchUp(target, force).then(() => { if (this.socket?.ready) this.retryDelay = 1000; }).catch(error => { this.report(error); this.scheduleReconnect(); });
   }
+  async refreshNow() {
+    const generation = this.generation;
+    if (this.running && !this.socket) this.connect();
+    await this.catchUp(0, true);
+    // The mutation barrier can resolve while more pages or a socket hint are pending.
+    await this.pull;
+    this.guard(generation);
+    return this.view.data;
+  }
   refresh = () => { if (this.running) { this.background(true); if (!this.socket) this.connect(); } };
   private scheduleReconnect() {
     if (!this.running || this.timer) return;

@@ -2,7 +2,7 @@ import type { TicketOrder } from '../features/tickets/collections';
 
 export type Route = { type: 'tickets' | 'devices' | 'new' | 'mine' | 'months' | 'not-found' }
   | { type: 'month'; month: string } | { type: 'detail' | 'edit'; id: string; from: string };
-export interface ListContext { path: string; search: string; sort: TicketOrder }
+export interface ListContext { path: string; search: string; sort: TicketOrder; allMonths?: true }
 const routeOrigin = 'https://keepsite.invalid';
 const monthPattern = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
 const validMonth = (month: string) => month.length === 7 && monthPattern.test(month);
@@ -21,7 +21,8 @@ export function listContext(path: string): ListContext | null {
     const url = new URL(path, routeOrigin), pathname = listPathname(url.pathname);
     if (!pathname) return null;
     const searches = url.searchParams.getAll('search'), sorts = url.searchParams.getAll('sort');
-    return { path: pathname, search: searches.length === 1 ? searches[0] : '', sort: sorts.length === 1 && sorts[0] === 'oldest' ? 'oldest' : 'recent' };
+    return { path: pathname, search: searches.length === 1 ? searches[0] : '', sort: sorts.length === 1 && (sorts[0] === 'oldest' || sorts[0] === 'showtime') ? sorts[0] : 'recent',
+      ...(pathname.startsWith('/months/') && url.searchParams.get('origin') === 'months' ? { allMonths: true } : {}) };
   } catch { return null; }
 }
 
@@ -29,7 +30,8 @@ export function listContext(path: string): ListContext | null {
 export function listPath(context: ListContext): string {
   const pathname = listPathname(context.path) ?? '/tickets', query = new URLSearchParams();
   if (context.search) query.set('search', context.search);
-  if (context.sort === 'oldest') query.set('sort', context.sort);
+  if (context.allMonths && pathname.startsWith('/months/')) query.set('origin', 'months');
+  if (context.sort !== 'recent') query.set('sort', context.sort);
   const suffix = query.toString();
   return pathname + (suffix ? `?${suffix}` : '');
 }
@@ -41,8 +43,9 @@ function safeSource(path: string): string {
     if (url.origin !== routeOrigin || url.pathname !== rawPath) return '/tickets';
     const keys = [...url.searchParams.keys()];
     if (url.pathname === '/mine' || url.pathname === '/months') return keys.length ? '/tickets' : url.pathname;
-    if (!listPathname(rawPath) || rawPath === '/' || keys.some(key => !['search', 'sort'].includes(key)) ||
-      new Set(keys).size !== keys.length || url.searchParams.has('sort') && !['recent', 'oldest'].includes(url.searchParams.get('sort')!)) return '/tickets';
+    if (!listPathname(rawPath) || rawPath === '/' || keys.some(key => !['search', 'sort', 'origin'].includes(key)) ||
+      new Set(keys).size !== keys.length || url.searchParams.has('origin') && (!rawPath.startsWith('/months/') || url.searchParams.get('origin') !== 'months') ||
+      url.searchParams.has('sort') && !['recent', 'oldest', 'showtime'].includes(url.searchParams.get('sort')!)) return '/tickets';
     return listPath(listContext(path)!);
   } catch { return '/tickets'; }
 }

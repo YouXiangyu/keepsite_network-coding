@@ -118,3 +118,27 @@ test('duplicate records across snapshot pages never publish a partial replacemen
   const h = setup({ snapshot: async token => token ? { ...base, offset: 1, nextPageToken: null } : { ...base, nextPageToken: 'next' } });
   await assert.rejects(h.actor.catchUp(), /重复电影票/); assert.equal(h.actor.snapshot().ready, false);
 });
+
+test('manual refresh does not report success while a newer hint is unconfirmed', async () => {
+  const behind = deferred(), finalPage = deferred();
+  let stage = 0;
+  const h = setup({ changes: async (serverId, after) => {
+    if (stage === 1) { stage++; return behind.promise; }
+    if (stage === 2) return finalPage.promise;
+    return emptyChanges(serverId, after);
+  } });
+  await h.actor.catchUp();
+  stage = 1;
+  let finished = false;
+  const refresh = h.actor.refreshNow().then(data => { finished = true; return data; });
+  await settle();
+  const hint = h.actor.catchUp(8, false);
+  behind.resolve(emptyChanges('server', 7));
+  await settle();
+  assert.equal(finished, false);
+  finalPage.resolve({ ...emptyChanges('server', 7), nextCursor: 8, headCursor: 8,
+    changes: [{ cursor: 8, type: 'upsert', ticket: sampleItem('arrived') }] });
+  const data = await refresh;
+  await hint;
+  assert.ok(data.tickets.some(ticket => ticket.id === 'arrived'));
+});

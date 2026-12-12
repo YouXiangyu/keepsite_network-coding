@@ -466,7 +466,7 @@ export async function downloadMedia(media: MediaRef, signal: AbortSignal, observ
 }
 
 const repository = 'YouXiangyu/keepsite_network-coding';
-export type AndroidRelease = { version: string; notes: string; url?: string };
+export type AndroidRelease = { version: string; notes: string; size?: number; url?: string };
 type ReleaseAsset = { name?: string; state?: string; size?: number; browser_download_url?: string };
 
 export async function latestAndroidRelease(signal: AbortSignal): Promise<AndroidRelease | null> {
@@ -483,5 +483,5 @@ export async function latestAndroidRelease(signal: AbortSignal): Promise<Android
     && typeof item.name === 'string' && /\.apk$/i.test(item.name)
     && typeof item.browser_download_url === 'string'
     && item.browser_download_url.startsWith(`https://github.com/${repository}/releases/download/`));
-  return { version: release.tag_name, notes: typeof release.body === 'string' ? release.body : '', url: asset?.browser_download_url };
+  return { version: release.tag_name, notes: typeof release.body === 'string' ? release.body : '', ...(Number.isSafeInteger(asset?.size) ? { size: asset.size } : {}), url: asset?.browser_download_url };
 }

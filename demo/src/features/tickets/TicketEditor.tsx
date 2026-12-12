@@ -199,8 +199,8 @@ export default function TicketEditor({ item, copy, onCopy, busy, runMutation, ru
       });
       return mutate(editing ? `/api/tickets/${encodeURIComponent(id)}` : '/api/tickets', editing ? 'PATCH' : 'POST', { ...payload, operationId: operation.current.id });
     }, {
-      onStart: () => setError(''),
-      onError: failure => { if (alive.current) { if (uploadIntent.current?.attempted && !uploaded.current) setUploadStatus('原票上传结果尚未确认，草稿仍保留。'); setError(errorMessage(failure)); setUncertain(!(failure instanceof ApiError) || failure.status === 0 || failure.status === 409 || failure.status >= 500); } },
+      onStart: () => { setError(''); setConfirmed(''); },
+      onError: failure => { if (alive.current) { if (uploadIntent.current?.attempted && !uploaded.current) setUploadStatus('原票上传结果尚未确认。再次保存会先核对上传，草稿仍保留。'); setError(errorMessage(failure)); setUncertain(!(failure instanceof ApiError) || failure.status === 0 || failure.status === 409 || failure.status >= 500); } },
       onCancel: () => { if (alive.current) { setError('保存请求已取消，结果尚未确认。请核对保存结果，草稿仍保留。'); setUncertain(true); } },
       onSuccess: next => {
         if (!alive.current) return;
@@ -225,7 +225,7 @@ export default function TicketEditor({ item, copy, onCopy, busy, runMutation, ru
     if (!position) throw new ApiError('没有需要核对的保存请求。');
     return position;
   }, {
-    onStart: () => setError(''),
+    onStart: () => { setError(''); setConfirmed(''); },
     onError: failure => { if (alive.current) setError(errorMessage(failure)); },
     onSuccess: next => {
       if (!alive.current) return;
@@ -268,7 +268,7 @@ export default function TicketEditor({ item, copy, onCopy, busy, runMutation, ru
   });
   const feedbackBox = error && <p ref={feedback} className="form-error" role="alert">{error}</p>;
   return <section ref={page} className="ticket-editor-page"><DraftPrompt changed={changed} busy={busy} uncertain={!deleted && uncertain} />
-    <h1>{editing ? '编辑电影票' : '录入电影票'}</h1><p className="page-intro">{processingEnabled ? '选择原票，保存后自动识别。以下信息均为选填。' : '选择原票，电影信息均可稍后补充。'}</p>
+    <h1>{editing ? '编辑电影票' : '录入电影票'}</h1><p className="page-intro">{processingEnabled ? '选择原票，保存后自动识别。以下信息均为选填。' : '请选择原票照片，以下信息均为选填。'}</p>
     <form className="ticket-editor" onSubmit={submit}><fieldset disabled={busy}>
       <div><button type="button" className="upload-card" onClick={() => fileInput.current?.click()}>
         {displayPreview ? <img src={displayPreview} alt="原票预览" /> : <span><Camera size={36} /><strong>选择电影票照片</strong><small>JPG / PNG / WebP · 最大 12 MiB</small></span>}
@@ -285,7 +285,7 @@ export default function TicketEditor({ item, copy, onCopy, busy, runMutation, ru
         {confirmed && <p className="auth-notice" role="status">{confirmed}</p>}
         {editing && !changed && !deleted && !uncertain && <span className="field-hint">尚未修改</span>}
         {deleted && <button type="button" className="secondary-button" onClick={() => onCopy({ fields, file: file.current })}>复制到新电影票</button>}
-        {uncertain && !deleted && <button type="button" className="secondary-button" onClick={reconcile}>核对保存结果，保留草稿</button>}
+        {uncertain && !deleted && submissions.current.size > 0 && <button type="button" className="secondary-button" onClick={reconcile}>核对保存结果，保留草稿</button>}
       </div>
     </fieldset><footer ref={actions} className="ticket-editor-actions" aria-label="电影票操作">
       {busy && <span role="status" className="saving-stage">{uploadStatus.startsWith('正在上传') ? '上传原票中' : '正在确认保存'}</span>}

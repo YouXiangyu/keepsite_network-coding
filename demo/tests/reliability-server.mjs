@@ -99,6 +99,7 @@ const server = createServer(async (request, response) => {
         return respond(response, pathname, method, { ok: true });
       }
       if (!user) return respond(response, pathname, method, { detail: '请登录。' }, 401);
+      if (pathname === '/api/account/cover-preference' && method === 'GET') return respond(response, pathname, method, { coverPreference: 'poster' });
       if (method !== 'GET' && request.headers['x-csrf-token'] !== (csrfTokens.get(user) ?? `csrf-${user}`)) return respond(response, pathname, method, { detail: 'CSRF' }, 403);
       if (pathname === '/api/sync/snapshot') {
         const token = new URL(request.url, 'http://127.0.0.1').searchParams.get('pageToken');

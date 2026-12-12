@@ -340,7 +340,7 @@ test.describe('monthly review', () => {
     await page.locator('.month-card').click();
     await page.getByRole('searchbox').fill('无匹配');
     await expect(page.getByText('没有找到匹配的电影票', { exact: true })).toBeVisible();
-    await expect(page.locator('.collection-count')).toHaveText('2 张');
+    await expect(page.locator('.collection-count')).toHaveText('找到 0 张 · 共 2 张');
     await page.getByRole('button', { name: '清除搜索' }).click();
     await page.locator('.ticket-card').filter({ hasText: ticket.fields.title }).getByRole('link').click();
     await expect(page.getByRole('heading', { name: ticket.fields.title, exact: true })).toBeVisible();
@@ -355,6 +355,8 @@ test.describe('monthly review', () => {
     await page.getByRole('link', { name: '按月回看' }).click();
     await page.locator('.month-card').first().click();
     await expect(page.locator('.ticket-card img').first()).toBeVisible();
+    await page.getByRole('link', { name: '返回全部月份' }).click();
+    await expect(page.getByRole('heading', { name: '全部月份' })).toBeVisible();
     await page.getByRole('link', { name: '返回我的' }).click();
     expect(api.requests.filter(request => request.path === '/api/sync/snapshot')).toHaveLength(snapshots);
     expect(api.requests.filter(request => request.path.endsWith('/download'))).toHaveLength(downloads);
@@ -403,7 +405,7 @@ for (const [zone, expected] of [['UTC', '2026年10月'], ['America/Los_Angeles',
     ticket.fields.showtime = ''; ticket.createdAt = Date.parse('2026-10-01T02:00:00Z'); api.data.set('a', { tickets: [ticket] });
     await page.goto('/mine'); await expect(page.locator('.month-card h3')).toHaveText([expected]);
     await page.locator('.month-card').click(); await expect(page.getByRole('heading', { name: expected, exact: true })).toBeVisible();
-    await expect(page.locator('.ticket-date')).toHaveText('日期待补充'); expect(ticket.fields.showtime).toBe('');
+    await expect(page.locator('.ticket-date')).toHaveText('日期待补充 · 按录入月份归档'); expect(ticket.fields.showtime).toBe('');
   });
 });
 
@@ -504,11 +506,11 @@ test('peer inventory follows durable cache clearing, external eviction and the p
   await expect(page.getByText('已校验并保存到本机缓存', { exact: true })).toBeVisible();
   await openDevices(page);
   await expect(page.getByTestId('peer-inventory')).toHaveAttribute('data-count', '1');
-  await page.getByLabel('本页启用 P2P 加速').uncheck(); await expect(page.getByTestId('peer-status')).toHaveAttribute('data-enabled', 'false');
+  await page.getByLabel('允许同账号页面互传图片').uncheck(); await expect(page.getByTestId('peer-status')).toHaveAttribute('data-enabled', 'false');
   const before = api.requests.filter(request => request.path.endsWith('/changes')).length;
   api.data.get('a')!.tickets[0].fields.title = '停用P2P仍同步'; api.data.get('a')!.tickets[0].version++; api.revision++;
   await expect.poll(() => api.requests.filter(request => request.path.endsWith('/changes')).length).toBeGreaterThan(before);
-  await page.getByLabel('本页启用 P2P 加速').check(); await expect(page.getByTestId('peer-inventory')).toHaveAttribute('data-count', '1');
+  await page.getByLabel('允许同账号页面互传图片').check(); await expect(page.getByTestId('peer-inventory')).toHaveAttribute('data-count', '1');
   await page.evaluate(() => new Promise<void>((resolve, reject) => {
     const open = indexedDB.open('keepsite-media-cache-v1'); open.onsuccess = () => { const database = open.result, tx = database.transaction('media', 'readwrite'); tx.objectStore('media').clear(); tx.oncomplete = () => { database.close(); resolve(); }; tx.onerror = () => reject(tx.error); };
   }));
@@ -537,14 +539,14 @@ test('online page controls and observed transport totals fit all supported viewp
   await expect(page.getByText('已校验并保存到本机缓存', { exact: true })).toBeVisible();
   await openDevices(page); await expect(page.getByTestId('peer-inventory')).toHaveAttribute('data-count', '1');
   for (const width of [360, 390, 768, 1280, 1440]) {
-    await page.setViewportSize({ width, height: 900 }); await page.getByLabel('本页启用 P2P 加速').focus();
-    await expect(page.getByLabel('本页启用 P2P 加速')).toBeFocused(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.setViewportSize({ width, height: 900 }); await page.getByLabel('允许同账号页面互传图片').focus();
+    await expect(page.getByLabel('允许同账号页面互传图片')).toBeFocused(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.locator('.peer-toggle').evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     if (width > 1100) expect(await page.locator('.device-panels').evaluate(element => { const [cloud, cache] = [...element.querySelectorAll(':scope > .status-panel:not(.cover-controls):not(.account-methods):not(.tmdb-credits):not(.device-peer-panel)')].map(child => child.getBoundingClientRect()); const peers = element.querySelector('.device-peer-panel')!.getBoundingClientRect(); return peers.top >= Math.max(cloud.bottom, cache.bottom) && peers.width > cloud.width * 1.8; })).toBe(true);
     await page.screenshot({ path: info.outputPath(`devices-${width}.png`), fullPage: true });
   }
   await page.evaluate(() => { document.documentElement.style.zoom = '200%'; });
-  await page.getByLabel('本页启用 P2P 加速').focus(); await page.keyboard.press('Space');
+  await page.getByLabel('允许同账号页面互传图片').focus(); await page.keyboard.press('Space');
   await expect(page.getByTestId('peer-status')).toHaveAttribute('data-enabled', 'false');
   await page.keyboard.press('Space'); await expect(page.getByTestId('peer-status')).toHaveAttribute('data-enabled', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -1101,8 +1103,9 @@ test('OCR updates untouched fields while preserving a local correction and an ex
   ticket.processing.status = 'no_match'; ticket.fields.cinema = '后续识别的影院'; ticket.version++; api.revision++;
   await page.clock.fastForward(4001);
   await expect(page.getByRole('heading', { name: '用户修正的片名' })).toBeVisible();
-  await expect(page.getByRole('definition').filter({ hasText: '未填写' })).toContainText('手动填写');
-  await expect(page.getByRole('definition').filter({ hasText: '后续识别的影院' })).toContainText('识别结果');
+  await page.getByText('查看字段来源').click();
+  await expect(page.locator('.field-sources dd').filter({ hasText: '未填写' })).toContainText('手动填写');
+  await expect(page.locator('.field-sources dd').filter({ hasText: '后续识别的影院' })).toContainText('识别结果');
 });
 test('a failed task can be retried and a later failure starts a fresh operation', async ({ page }) => {
   const api = await mockApi(page, { user: 'a', processing: true }); const ticket = sampleItem(); ticket.processing = { status: 'failed', error: '识别暂时失败，请重试。' }; api.data.set('a', { tickets: [ticket] });
@@ -1255,7 +1258,8 @@ test('a manual value matching a concurrent OCR result still claims the user fiel
   const update = api.requests.find(request => request.method === 'PATCH')!;
   expect(update.body.fields).toEqual({ title: '用户手填 A', cinema: '用户填写的影院' });
   expect(ticket.fieldSources.title).toBe('user');
-  await expect(page.getByRole('definition').filter({ hasText: '用户手填 A' })).toContainText('手动填写');
+  await page.getByText('查看字段来源').click();
+  await expect(page.locator('.field-sources dd').filter({ hasText: '用户手填 A' })).toContainText('手动填写');
 });
 
 test('explicitly clearing a new manual field preserves its user intent while untouched fields stay available to OCR', async ({ page }) => {
@@ -1599,8 +1603,8 @@ test('cover preference waits for confirmation and original mode survives late po
   release();
   await expect(page.locator('.ticket-image img').first()).toBeVisible();
   await openDevices(page);
-  await page.getByLabel('封面偏好').selectOption('original');
-  await expect(page.getByLabel('封面偏好')).toHaveValue('original');
+  await page.getByRole('radio', { name: '原票照片' }).click();
+  await expect(page.getByRole('radio', { name: '原票照片' })).toBeChecked();
   await page.goto('/tickets/item-1');
   const hash = () => page.locator('.ticket-image img').first().evaluate(async image => {
     const bytes = await (await fetch((image as HTMLImageElement).src)).arrayBuffer();
@@ -1707,4 +1711,131 @@ test('draft protects selected photo across cancel and back, remote deletion copi
   await expect(page.getByRole('heading', { name: '手动保留' })).toBeVisible();
   expect(api.requests.filter(request => request.method === 'PATCH')).toHaveLength(0);
   expect(api.requests.find(request => request.method === 'POST' && request.path === '/api/tickets')!.body.id).not.toBe('item-1');
+});
+
+test('return restores the focused card and batches new arrivals while reading', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const tickets = Array.from({ length: 48 }, (_, n) => ({ ...sampleItem('anchor-' + n), createdAt: 1000 + n }));
+  api.data.set('a', { tickets });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/tickets');
+  const card = page.locator('[data-ticket="anchor-18"]');
+  await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await expect(card.locator('img')).toBeVisible();
+  const top = (await card.boundingBox())!.y;
+  await card.getByRole('link').click();
+  await page.getByRole('link', { name: '返回票夹' }).click();
+  await expect(card.getByRole('link')).toBeFocused();
+  await expect.poll(async () => (await card.boundingBox())!.y).toBeCloseTo(top, 0);
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(120);
+  tickets.push({ ...sampleItem('incoming-a'), createdAt: 2000 }, { ...sampleItem('incoming-b'), createdAt: 2100 });
+  api.revision++;
+  await expect(page.getByRole('button', { name: '新增 2 张 · 查看' })).toBeVisible();
+  await expect.poll(async () => (await card.boundingBox())!.y).toBeCloseTo(top, 0);
+  await page.getByRole('button', { name: '新增 2 张 · 查看' }).click();
+  await expect(page.locator('[data-ticket="incoming-b"]')).toBeInViewport();
+  await page.getByRole('button', { name: '刷新票夹' }).click();
+  await expect(page.getByText('已是最新', { exact: true })).toBeVisible();
+});
+
+test('recent clears filters, showtime places undated tickets last and search explains its match', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const tickets = monthlyTickets();
+  tickets[13].fields.showtime = '';
+  api.data.set('a', { tickets });
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto('/tickets');
+  await page.getByRole('combobox').selectOption('showtime');
+  await expect(page.locator('.ticket-card').first()).toHaveAttribute('data-ticket', 'month-6');
+  await expect(page.locator('.ticket-card').last()).toHaveAttribute('data-ticket', 'month-13');
+  await page.getByRole('searchbox').fill('影院 1');
+  await expect(page.locator('.collection-count')).toHaveText('找到 7 张 · 共 14 张');
+  await expect(page.locator('.ticket-cinema').first()).toBeVisible();
+  await page.getByRole('link', { name: '我的', exact: true }).click();
+  await page.getByRole('link', { name: '最近添加', exact: true }).click();
+  await expect(page.getByRole('combobox')).toHaveValue('recent');
+  await expect(page.getByRole('searchbox')).toHaveValue('');
+  await expect(page.locator('.ticket-card').first()).toHaveAttribute('data-ticket', 'month-13');
+});
+
+test('zoom is keyboard accessible, resets and restores focus with reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockApi(page, { user: 'a' });
+  await page.goto('/tickets/item-1');
+  const open = page.getByRole('button', { name: '放大查看图片' });
+  await open.click();
+  await page.getByRole('button', { name: '放大', exact: true }).click();
+  await expect(page.getByRole('button', { name: '150% · 复位' })).toBeVisible();
+  await page.locator('.photo-stage').dblclick();
+  await expect(page.getByRole('button', { name: '100% · 复位' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+});
+
+test('poster replaces a landscape original at its own ratio after decoding', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const original = imageFixture(101, 270, 180), poster = imageFixture(102, 180, 270);
+  const ticket = sampleItem();
+  ticket.media.original = original.asset;
+  api.data.set('a', { tickets: [ticket] }); await servePoster(page, original); await servePoster(page, poster);
+  await page.goto('/tickets');
+  const photo = page.locator('.ticket-card .ticket-image');
+  const ratio = () => photo.evaluate(el => el.clientHeight / el.clientWidth);
+  await expect(photo.locator('img')).toBeVisible();
+  await expect.poll(ratio).toBeCloseTo(2 / 3, 1);
+  ticket.media.poster = { ...poster.asset, source: posterSource() }; ticket.version++; api.revision++;
+  await expect.poll(ratio).toBeCloseTo(1.5, 1);
+  await page.reload();
+  await expect.poll(ratio).toBeCloseTo(1.5, 1);
+});
+
+test('skip link and back keep one history entry and discarding exits the editor', async ({ page }) => {
+  await mockApi(page, { user: 'a' });
+  await page.goto('/tickets');
+  await page.locator('.ticket-card a').first().click();
+  await page.getByRole('link', { name: '编辑电影票' }).click();
+  const historySize = await page.evaluate(() => history.length);
+  await page.getByRole('link', { name: '跳到主要内容' }).focus();
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => history.length)).toBe(historySize);
+  await page.getByLabel('片名').fill('还在编辑');
+  await page.goBack();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(page).toHaveURL(/tickets\/item-1$/);
+  await expect(page.getByRole('heading', { name: 'A 的电影票' })).toBeVisible();
+  await page.getByRole('button', { name: '删除电影票' }).click();
+  await expect(page.getByRole('button', { name: '确认删除' })).not.toBeFocused();
+});
+
+test('earliest-first reveal finds the new ticket and ordinary cache reads do not announce per photo', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const tickets = Array.from({ length: 44 }, (_, n) => ({ ...sampleItem('oldest-' + n), createdAt: 1000 + n }));
+  api.data.set('a', { tickets });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/tickets?sort=oldest');
+  await page.locator('[data-ticket="oldest-16"]').evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await expect(page.locator('.ticket-grid [role=status]')).toHaveCount(0);
+  tickets.push({ ...sampleItem('latest'), createdAt: 5000 });
+  api.revision++;
+  await page.getByRole('button', { name: '新增 1 张 · 查看' }).click();
+  await expect(page.locator('[data-ticket="latest"] a')).toBeFocused();
+  await expect(page.locator('[data-ticket="latest"]')).toBeInViewport();
+});
+
+test('password visibility preserves input and reset codes identify their destination', async ({ page }) => {
+  await mockApi(page, {});
+  await page.goto('/login');
+  const input = page.getByLabel('密码', { exact: true });
+  await input.fill(password);
+  await page.getByRole('button', { name: '显示密码' }).click();
+  await expect(input).toHaveAttribute('type', 'text');
+  await expect(input).toHaveValue(password);
+  await page.getByRole('button', { name: '隐藏密码' }).click();
+  await expect(input).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: '忘记密码？' }).click();
+  await page.getByLabel('邮箱地址', { exact: true }).fill('a@example.test');
+  await page.getByRole('button', { name: '发送重置验证码' }).click();
+  await expect(page.getByText(/重置验证码会发送至 a@example.test/)).toBeVisible();
+  await page.getByRole('button', { name: '重新获取重置验证码' }).click();
+  await expect(page.getByLabel('设置密码')).toHaveAttribute('type', 'password');
 });

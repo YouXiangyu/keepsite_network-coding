@@ -12,6 +12,37 @@ export function useAccountWorkspace(session: SignedInSession) {
   const [sync] = useState(() => new AccountSync(session.user.id));
   const state = useSyncExternalStore(sync.subscribe, sync.snapshot);
   const [busy, setBusy] = useState(false), [storageError, setStorageError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const refreshingNow = useRef(false);
+  const [lastSync, setLastSync] = useState<Date>();
+  useEffect(() => { if (state.ready) setLastSync(new Date()); }, [state.data, state.ready]);
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(''), 2800);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+  const retry = async () => {
+    if (refreshingNow.current) return;
+    refreshingNow.current = true; setRefreshing(true); setFeedback(''); setStorageError('');
+    const before = new Map(state.data.tickets.filter(t => !t.deletedAt).map(t => [t.id, t.version]));
+    try {
+      const result = await sync.refreshNow();
+      if (!alive.current) return;
+      let count = 0;
+      for (const ticket of result.tickets) if (!ticket.deletedAt) {
+        if (before.get(ticket.id) !== ticket.version) count++;
+        before.delete(ticket.id);
+      }
+      count += before.size;
+      setFeedback(count ? `更新了 ${count} 张` : '已是最新');
+    } catch (error) {
+      if (alive.current && !cancelled(error) && !sync.snapshot().error) setStorageError(errorMessage(error));
+    } finally {
+      refreshingNow.current = false;
+      if (alive.current) setRefreshing(false);
+    }
+  };
   const alive = useRef(true), lock = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
@@ -46,5 +77,5 @@ export function useAccountWorkspace(session: SignedInSession) {
   }, handlers), [sync, runExclusive]);
   return { data: state.data, ready: state.ready, rebuilding: state.rebuilding, connected: state.connected, eventPort: sync,
     busy: busy || state.rebuilding, capabilities: state.capabilities, storageError, syncError: state.error,
-    setStorageError, runMutation, runReconciliation, runExclusive, retry: () => { setStorageError(''); sync.refresh(); } };
+    setStorageError, runMutation, runReconciliation, runExclusive, retry, refreshing, feedback, lastSync };
 }

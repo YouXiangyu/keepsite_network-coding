@@ -135,6 +135,8 @@ function AuthPage({ mode, session, serviceError, retry, onSignedIn }: {
   onSignedIn: (session: SignedInSession) => void;
 }) {
   const [email, setEmail] = useState('');
+  const [reveal, setReveal] = useState(false);
+  useEffect(() => setReveal(false), [mode]);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -187,7 +189,7 @@ function AuthPage({ mode, session, serviceError, retry, onSignedIn }: {
         const result = await registerAccount(address, password);
         if (!result.verificationRequired) throw new Error('未能确认注册结果，请稍后重试。');
         setEmail(result.email);
-        setMessage('验证邮件已发送，请检查收件箱。');
+        setMessage(`验证邮件已发送至 ${address}，请检查收件箱。`);
         navigate('/verify-email');
       }
       if (mode === 'verify-email') {
@@ -198,7 +200,7 @@ function AuthPage({ mode, session, serviceError, retry, onSignedIn }: {
       }
       if (mode === 'forgot-password') {
         await forgotPassword(address);
-        setMessage('如果该邮箱已注册，重置验证码会发送至你的邮箱。');
+        setMessage(`如果该邮箱已注册，重置验证码会发送至 ${address}。`);
         navigate('/reset-password');
       }
       if (mode === 'reset-password') {
@@ -230,18 +232,27 @@ function AuthPage({ mode, session, serviceError, retry, onSignedIn }: {
           <fieldset disabled={!emailAvailable || busy}>
             <label htmlFor="auth-email">邮箱地址</label><input id="auth-email" ref={emailInput} type="email" name="email" autoComplete="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" />
             {hasCode && <><label htmlFor="auth-code">邮件验证码</label><input id="auth-code" name="code" autoComplete="one-time-code" required value={code} onChange={event => setCode(event.target.value)} placeholder="输入邮件中的验证码" /></>}
-            {hasPassword && <><label htmlFor="auth-password">{newPassword ? '设置密码' : '密码'}</label><input id="auth-password" name="password" type="password" autoComplete={newPassword ? 'new-password' : 'current-password'} required minLength={newPassword ? 8 : 1} maxLength={128} value={password} onChange={event => setPassword(event.target.value)} aria-describedby={newPassword ? 'password-help' : undefined} />
+            {hasPassword && <><label htmlFor="auth-password">{newPassword ? '设置密码' : '密码'}</label><div className="password-control"><input id="auth-password" name="password" type={reveal ? 'text' : 'password'} autoComplete={newPassword ? 'new-password' : 'current-password'} required minLength={newPassword ? 8 : 1} maxLength={128} value={password} onChange={event => setPassword(event.target.value)} aria-describedby={newPassword ? 'password-help' : undefined} />
+              <button type="button" className="text-button" aria-controls="auth-password" aria-pressed={reveal} onClick={() => setReveal(!reveal)}>{reveal ? '隐藏密码' : '显示密码'}</button></div>
               {newPassword && <p className="field-hint" id="password-help">8–128 个字符，不限制字符组合。</p>}</>}
             {error && <p className="form-error" role="alert">{error}</p>}
             {mode === 'login' && <button className="auth-text-button forgot-link" type="button" onClick={() => move('forgot-password')}>忘记密码？</button>}
-            <button className="primary-button auth-submit" type="submit">{busy ? <><CircleNotch className="spinner" size={19} />请稍候…</> : <>{mode === 'login' ? '登录' : mode === 'register' ? '创建账户' : mode === 'verify-email' ? '验证邮箱' : mode === 'forgot-password' ? '发送重置验证码' : '更新密码'}<ArrowRight size={19} /></>}</button>
+            <button className="primary-button auth-submit" type="submit">{busy ? <><CircleNotch className="spinner" size={19} />{mode === 'login' ? '正在登录…' : mode === 'register' ? '正在创建账户…' : mode === 'forgot-password' ? '正在发送验证码…' : '正在验证…'}</> : <>{mode === 'login' ? '登录' : mode === 'register' ? '创建账户' : mode === 'verify-email' ? '验证邮箱' : mode === 'forgot-password' ? '发送重置验证码' : '更新密码'}<ArrowRight size={19} /></>}</button>
           </fieldset>
         </form>
         {session.configured && !session.providers.email && <p className="field-hint" role="status">邮箱登录暂不可用，请稍后重试。</p>}
         {mode === 'verify-email' && <button className="auth-text-button" disabled={busy || !emailAvailable} onClick={() => {
           if (!emailInput.current?.reportValidity()) return;
-          void perform(async () => { await resendCode(email.trim()); setMessage('验证码已重新发送，请检查收件箱。'); });
+          void perform(async () => { await resendCode(email.trim()); setMessage(`验证码已重新发送至 ${email.trim()}，请检查收件箱。`); });
         }}>重新发送验证码</button>}
+        {mode === 'reset-password' && <button className="auth-text-button" disabled={busy || !emailAvailable} onClick={() => {
+          if (!emailInput.current?.reportValidity()) return;
+          void perform(async () => {
+            const address = email.trim();
+            await forgotPassword(address);
+            setMessage(`如果该邮箱已注册，重置验证码会发送至 ${address}。`);
+          });
+        }}>重新获取重置验证码</button>}
         <div className="auth-switch">{mode === 'login' ? <>还没有账户？<button disabled={busy} onClick={() => move('register')}>注册账户</button></> : mode === 'register' ? <>已经有账户？<button disabled={busy} onClick={() => move('login')}>登录</button></> : <button disabled={busy} onClick={() => move('login')}><ArrowLeft size={16} />返回登录</button>}</div>
         {mode === 'login' && <p className="auth-download"><a className="auth-text-button" href="/download/android">下载 Android App</a></p>}
         <p className="auth-footer">登录后，你的电影票只在自己的账户中保存与管理。</p>
