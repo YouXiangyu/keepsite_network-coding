@@ -31,6 +31,10 @@ interface HandoffStore { fun read(): HandoffState; fun write(value: HandoffState
 /** File leases do not block release checks or safe retirement of an obsolete system task. */
 class UpdateHandoffs(private val store: HandoffStore) {
     fun state() = store.read()
+    fun defer(identity: String) {
+        val saved = store.read()
+        store.write(saved.copy(offered = (saved.offered + identity).toList().takeLast(64).toSet()))
+    }
     fun protects(file: File) = state().files.any { it.fileName == file.name }
     fun prepare(snapshot: UpdateSnapshot, target: UpdatePolicy.PackageIdentity, kind: HandoffKind, manual: Boolean): UpdateHandoff? {
         val saved = state(); val identity = snapshot.checked().first.identity

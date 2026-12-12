@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private val media = mutableListOf<MediaPresenter>()
     private var subscription: Closeable? = null
     private var updateSubscription: Closeable? = null
+    private var offeredUpdate: String? = null
     private val updatePanels = mutableListOf<UpdatePanel>()
     private var authInputs = listOf<EditText>()
     private var resumedForUpdates = false
@@ -962,8 +963,9 @@ class MainActivity : AppCompatActivity() {
                 UpdateAction.CANCEL -> model.updates.cancel()
                 UpdateAction.MOBILE -> model.updates.retryFresh(metered = true, expectedIdentity = identity)
                 UpdateAction.INSTALL -> {
-                    if (!updateInstallGuard().allows(manual = true)) Toast.makeText(this, "请先完成当前编辑或账号输入，再安装更新。", Toast.LENGTH_SHORT).show()
-                    else model.updates.requestInstall(manual = true, sourceAllowed = packageManager.canRequestPackageInstalls())
+                    val state = model.updates.state
+                    val expected = if (state.status is UpdateStatus.Ready) identity else state.heldIdentity ?: identity
+                    if (expected != null) chooseInstall(expected)
                 }
             }
         }
@@ -1005,14 +1007,58 @@ class MainActivity : AppCompatActivity() {
             }
         } else considerUpdateInstall()
     }
+    private fun chooseInstall(expected: String) {
+        if (!updateInstallGuard().allows(manual = true)) {
+            Toast.makeText(this, "请先完成当前编辑或账号输入，再安装更新。", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (packageManager.canRequestPackageInstalls()) {
+            model.updates.requestInstall(manual = true, sourceAllowed = true, expected = expected)
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("允许安装 KeepSite 更新？")
+            .setMessage("系统需要允许此应用安装已核验的更新包。授权后会返回并继续安装，也可以稍后在应用更新中继续。")
+            .setNegativeButton("稍后") { _, _ -> model.updates.defer(expected) }
+            .setPositiveButton("前往授权") { _, _ ->
+                binding.root.post {
+                    if (!isFinishing && !isDestroyed && updateInstallGuard().allows(manual = true)) {
+                        model.updates.requestInstall(manual = true, sourceAllowed = packageManager.canRequestPackageInstalls(), expected = expected)
+                    }
+                }
+            }.show()
+    }
+
     private fun considerUpdateInstall() {
         if (!::binding.isInitialized) return
         val update = model.updates.state
-        val explicitContinuation = update.continuePermission
-        if (updateInstallGuard().shouldRequest(update.status is UpdateStatus.Ready, update.busy, update.command != null,
-                update.automaticAllowed, explicitContinuation, update.error.isNotBlank()))
-            model.updates.requestInstall(manual = explicitContinuation, sourceAllowed = packageManager.canRequestPackageInstalls())
+        val guard = updateInstallGuard()
+        if (guard.resumed && guard.focused && model.updates.takeUpgradeConfirmation())
+            Toast.makeText(this, "已更新至 ${update.version}", Toast.LENGTH_SHORT).show()
+        val banner = binding.updateOffer
+        val eligible = guard.shouldRequest(update.status is UpdateStatus.Ready, update.busy, update.command != null,
+            update.automaticAllowed, update.continuePermission, update.error.isNotBlank())
+        val identity = update.candidateIdentity
+        if (!eligible || update.continuePermission || identity == null) {
+            banner.visibility = View.GONE
+            // A permission result continues only the update the user selected.
+            if (eligible && update.continuePermission && packageManager.canRequestPackageInstalls()) {
+                model.updates.requestInstall(manual = true, sourceAllowed = true, expected = update.heldIdentity)
+            }
+            return
+        }
+        if (offeredUpdate != identity) {
+            offeredUpdate = identity
+            banner.removeAllViews()
+            val title = label("新版本 ${update.target} 已准备好", Type.Label)
+            title.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            banner.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+            banner.addView(action("稍后", ButtonKind.Text) { model.updates.defer(identity) })
+            banner.addView(action("安装", ButtonKind.Text) { chooseInstall(identity) })
+        }
+        banner.visibility = View.VISIBLE
     }
+
     private fun accountPasswordDialog(mode: String, fixedEmail: String? = null) {
         val fields = column().apply { setPadding(dp(Space.L), dp(Space.S), dp(Space.L), 0) }
         val email = input("邮箱", 254).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS; setText(fixedEmail.orEmpty()); isEnabled = fixedEmail == null }

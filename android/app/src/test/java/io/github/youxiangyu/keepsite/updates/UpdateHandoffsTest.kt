@@ -24,6 +24,29 @@ class UpdateHandoffsTest {
     }
     private fun store() = FileHandoffStore(File(temporary.newFolder(), "handoffs.json"))
 
+    @Test fun laterPersistsForOnlyThisAssetAndManualInstallRemainsAvailable() {
+        val file = store()
+        val value = snapshot()
+        val id = value.checked().first.identity
+        UpdateHandoffs(file).defer(id)
+        val afterRestart = UpdateHandoffs(file)
+        assertTrue(id in afterRestart.state().offered)
+        assertFalse(snapshot(2).checked().first.identity in afterRestart.state().offered)
+        assertNull(afterRestart.state().active)
+        assertNull(afterRestart.prepare(value, target, HandoffKind.INSTALL, manual = false))
+        assertNotNull(afterRestart.prepare(value, target, HandoffKind.INSTALL, manual = true))
+    }
+
+    @Test fun progressAndReleaseSummaryHandlePartialInformation() {
+        assertNull(updatePercent(0, -1))
+        assertNull(updatePercent(2, 0))
+        assertEquals(0, updatePercent(-1, 10))
+        assertEquals(50, updatePercent(512, 1024))
+        assertEquals(100, updatePercent(Long.MAX_VALUE, 10))
+        assertEquals("1.5 MiB", updateSize(1572864))
+        assertEquals("· 搜索片名\n· 封面切换", updateHighlights("# 更新\n- 搜索片名\n SHA256: abc\n* 封面切换\n更多"))
+    }
+
     @Test fun latestGuardProtectsDraftAndVisibleAccountWorkButNotHiddenGoogleOnlyEmail() {
         assertFalse(safe.copy(awaitingDraft = true).allows(manual = true))
         assertFalse(safe.copy(draft = true).allows(manual = true))
