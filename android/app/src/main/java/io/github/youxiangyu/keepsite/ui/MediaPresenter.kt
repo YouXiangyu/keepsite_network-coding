@@ -23,6 +23,7 @@ class MediaPresenter(
     private val compact: Boolean = false,
     private val maxEdge: Int = 1600,
     private val onProblem: ((String) -> Unit)? = null,
+    private val onDisplayed: ((Displayed) -> Unit)? = null,
 ) : Closeable {
     private val main = Handler(Looper.getMainLooper())
     private var lease: Closeable? = null
@@ -46,6 +47,7 @@ class MediaPresenter(
         if (previous != null) {
             displayed = previous
             image.setImageBitmap(previous.bitmap)
+            onDisplayed?.invoke(previous)
             if (image.scaleType == ImageView.ScaleType.FIT_CENTER)
                 (image as? TicketCoverView)?.setRatio(previous.bitmap.width, previous.bitmap.height)
         }
@@ -109,6 +111,7 @@ class MediaPresenter(
                     val prior = image.drawable
                     loading?.let { if (image.scaleType == ImageView.ScaleType.FIT_CENTER) (image as? TicketCoverView)?.setRatio(it.width, it.height) }
                     displayed = loading?.let { Displayed(it.sha256, bitmap) }
+                    displayed?.let { onDisplayed?.invoke(it) }
                     if (transition && android.animation.ValueAnimator.areAnimatorsEnabled()) {
                         val fade = android.graphics.drawable.TransitionDrawable(arrayOf(prior, bitmap.toDrawable(image.resources)))
                         fade.isCrossFadeEnabled = true

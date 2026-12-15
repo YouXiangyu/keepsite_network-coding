@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="mv_background">#FFFFFF</color>
-    <color name="mv_ink">#202124</color>
-    <color name="mv_muted">#656B76</color>
-    <color name="mv_soft">#F3F3F4</color>
-    <color name="mv_line">#E9E9EC</color>
-    <color name="mv_primary">#262925</color>
-    <color name="mv_accent">#58695D</color>
-    <color name="mv_error">#A6343C</color>
-    <color name="mv_error_soft">#FBEEEF</color>
+    <color name="mv_background">#FCFBF8</color>
+    <color name="mv_panel">#FFFFFF</color>
+    <color name="mv_ink">#203D38</color>
+    <color name="mv_muted">#506660</color>
+    <color name="mv_soft">#EFF2EE</color>
+    <color name="mv_line">#DCE5DE</color>
+    <color name="mv_primary">#28624F</color>
+    <color name="mv_on_primary">#FFFFFF</color>
+    <color name="mv_accent">#27604E</color>
+    <color name="mv_tint">#E2EFE8</color>
+    <color name="mv_auth">#EFF5ED</color>
+    <color name="mv_photo">#FFFFFF</color>
+    <color name="mv_error">#A33635</color>
+    <color name="mv_error_soft">#FFF0ED</color>
+    <color name="mv_shade">#A0112926</color>
 </resources>

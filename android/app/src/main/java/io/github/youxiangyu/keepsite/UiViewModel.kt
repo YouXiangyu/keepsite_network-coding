@@ -12,6 +12,17 @@ data class ListPosition(val month: String?, val id: String, val index: Int, val 
 class UiViewModel internal constructor(application: Application, val controller: AppController) : AndroidViewModel(application) {
     constructor(application: Application) : this(application, AppRepository(application))
     val updates = AndroidUpdateRuntime(application)
+    val journal = JournalSettings(application)
+    val selection = JournalSelection()
+    var filter = JournalFilter.ALL
+    var day: String? = null
+    var monthFrom = "mine"
+    var detailExpanded = false
+    var noteOnly = false
+    var reviewFrom = "library"
+    var reviewScroll = 0
+    var reviewYear: String? = null
+    var typedNote: Pair<String, String>? = null
     var route = "library"
     var detailId: String? = null
     var detailFrom = "library"

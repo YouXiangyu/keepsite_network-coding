@@ -36,7 +36,10 @@ fun Context.rounded(color: Int, radius: Int, stroke: Int? = null): GradientDrawa
     setColor(getColor(color)); cornerRadius = dp(radius).toFloat()
     if (stroke != null) setStroke(dp(1), getColor(stroke))
 }
-fun Context.pill(color: Int): GradientDrawable = GradientDrawable().apply { setColor(getColor(color)); cornerRadius = Float.MAX_VALUE }
+fun Context.pill(color: Int, stroke: Int? = null): GradientDrawable = GradientDrawable().apply {
+    setColor(getColor(color)); cornerRadius = Float.MAX_VALUE
+    if (stroke != null) setStroke(dp(1), getColor(stroke))
+}
 fun Context.ripple(borderless: Boolean = false): Drawable? {
     val value = TypedValue()
     theme.resolveAttribute(if (borderless) android.R.attr.selectableItemBackgroundBorderless else android.R.attr.selectableItemBackground, value, true)
@@ -64,9 +67,9 @@ private class ActionButton(context: Context) : MaterialButton(context) {
 }
 fun Context.action(value: String, kind: ButtonKind = ButtonKind.Secondary, clicked: () -> Unit): MaterialButton = ActionButton(this).apply {
     val (fill, ink) = when (kind) {
-        ButtonKind.Primary -> R.color.mv_ink to R.color.mv_background
+        ButtonKind.Primary -> R.color.mv_primary to R.color.mv_on_primary
         ButtonKind.Secondary -> R.color.mv_soft to R.color.mv_ink
-        ButtonKind.Text -> android.R.color.transparent to R.color.mv_ink
+        ButtonKind.Text -> android.R.color.transparent to R.color.mv_accent
         ButtonKind.Quiet -> android.R.color.transparent to R.color.mv_muted
         ButtonKind.Danger -> R.color.mv_error_soft to R.color.mv_error
     }
@@ -83,6 +86,7 @@ fun Context.action(value: String, kind: ButtonKind = ButtonKind.Secondary, click
     setOnClickListener { clicked() }
 }
 fun Context.iconAction(icon: Int, description: String, clicked: () -> Unit): ImageButton = ImageButton(this).apply {
+    minimumWidth = dp(Size.TOUCH); minimumHeight = dp(Size.TOUCH)
     setImageResource(icon); contentDescription = description; background = ripple(borderless = true)
     setColorFilter(getColor(R.color.mv_ink)); scaleType = ImageView.ScaleType.CENTER
     setOnClickListener { clicked() }
@@ -110,7 +114,7 @@ fun LinearLayout.add(view: View, top: Int = 0) {
     addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(top) })
 }
 fun Context.panel(): LinearLayout = column().apply {
-    background = rounded(R.color.mv_background, Radius.PANEL, R.color.mv_line)
+    background = rounded(R.color.mv_panel, Radius.PANEL, R.color.mv_line)
     setPadding(dp(Space.L), dp(Space.S), dp(Space.L), dp(Space.S))
 }
 fun Context.divider(): View = View(this).apply {
@@ -143,9 +147,22 @@ fun Context.listRow(icon: Int, title: String, danger: Boolean = false, clicked: 
     }, LinearLayout.LayoutParams(dp(Size.INDICATOR), dp(Size.INDICATOR)))
 }
 fun Context.avatar(name: String): TextView = label(name.trim().take(1).uppercase().ifBlank { "?" }, Type.Title).apply {
-    gravity = Gravity.CENTER; background = pill(R.color.mv_soft); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    gravity = Gravity.CENTER; background = pill(R.color.mv_tint); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
 }
 fun TextView.singleLine() { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+
+/** Leave room for the ticket grid even with onboarding, a short landscape viewport or larger text. */
+class JournalHeaderScroll(context: Context) : android.widget.ScrollView(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.EXACTLY) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val available = View.MeasureSpec.getSize(heightMeasureSpec)
+        val limit = (available * .58f).toInt().coerceAtLeast(context.dp(Size.TOUCH))
+        super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST))
+    }
+}
 
 class BoundedColumn(context: Context) : LinearLayout(context) {
     var maxWidth = Int.MAX_VALUE

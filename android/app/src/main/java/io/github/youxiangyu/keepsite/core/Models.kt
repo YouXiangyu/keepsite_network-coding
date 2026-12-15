@@ -6,6 +6,8 @@ import java.io.File
 
 const val MAX_IMAGE_BYTES = 12L * 1024 * 1024
 const val CACHE_BYTES = 128L * 1024 * 1024
+const val MAX_NOTE_LENGTH = 500
+const val MAX_SELECTION = 200
 val FIELD_NAMES = listOf("title", "cinema", "hall", "seat", "showtime")
 
 data class TicketFields(
@@ -37,7 +39,7 @@ data class Ticket(
     val id: String, val fields: TicketFields, val fieldSources: Map<String, String>,
     val createdAt: Long, val updatedAt: Long, val version: Long, val inputVersion: Long,
     val original: MediaRef, val poster: MediaRef?, val processingStatus: String,
-    val processingError: String?, val operationId: String,
+    val processingError: String?, val operationId: String, val note: String = "",
 ) {
     val cover get() = poster ?: original
     fun coverFor(preference: String?): MediaRef? = when (preference) {
@@ -50,6 +52,7 @@ data class Ticket(
 data class Session(
     val userId: String? = null, val email: String = "", val name: String = "", val csrfToken: String = "",
     val configured: Boolean = false, val emailEnabled: Boolean = false, val googleEnabled: Boolean = false,
+    val guestExpiresAt: Long? = null,
 ) { val authenticated get() = userId != null }
 
 data class Capabilities(val processing: Boolean, val cloudStorage: Boolean, val processingReason: String?)
@@ -70,6 +73,7 @@ data class DraftView(
     val ticketId: String?, val fields: TicketFields, val hasPhoto: Boolean, val photoName: String,
     val operationId: String, val uploadId: String, val pendingConfirmation: Boolean = false,
     val previewFile: File? = null, val initialFields: TicketFields = fields,
+    val note: String = "", val initialNote: String = "", val memoryOnly: Boolean = false,
 )
 class LibraryFeedback(val text: String)
 data class AppState(
@@ -92,6 +96,7 @@ interface AppController : Closeable {
     fun setForeground(foreground: Boolean)
     fun refresh()
     fun refreshLibrary() = refresh()
+    fun startGuest()
     fun login(email: String, password: String)
     fun register(submission: AuthSubmission, password: String)
     fun confirmEmail(email: String, code: String)
@@ -110,10 +115,13 @@ interface AppController : Closeable {
     fun newDraft()
     fun editDraft(ticketId: String)
     fun setDraftFields(fields: TicketFields)
+    fun setDraftNote(value: String)
+    fun resolveNoteConflict(latest: String, keepDraft: Boolean)
     fun selectPhoto(uri: Uri)
     fun saveDraft()
     fun discardDraft()
     fun deleteTicket(ticketId: String)
+    fun deleteTickets(ticketIds: List<String>)
     fun retryProcessing(ticketId: String)
     fun clearCache()
     fun setPeerEnabled(enabled: Boolean)

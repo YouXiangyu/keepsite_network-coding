@@ -118,15 +118,18 @@ object Wire {
         if (status !in statuses || status == "ready" && (poster == null || poster.cloudStatus != "saved")) invalid()
         return Ticket(id(o, "id"), fields(obj(o, "fields")), sources, number(o, "createdAt"), number(o, "updatedAt"),
             number(o, "version", 1), number(o, "inputVersion", 1), original, poster, status,
-            nullable(processing, "error"), id(o, "operationId"))
+            nullable(processing, "error"), id(o, "operationId"), if (o.has("note")) note(o, "note") else "")
     }
+    fun note(o: JSONObject, key: String): String = string(o, key, MAX_NOTE_LENGTH * 2)
+        .also { if (it.codePointCount(0, it.length) > MAX_NOTE_LENGTH) invalid() }
     fun session(o: JSONObject): Session {
         val providers = obj(o, "providers")
         val signedIn = bool(o, "authenticated")
         val user = if (signedIn) obj(o, "user") else null
         return Session(user?.let { text(it, "id", 200) }, user?.let { string(it, "email", 254) } ?: "",
             user?.let { string(it, "name", 200) } ?: "", if (signedIn) text(o, "csrfToken", 500) else "",
-            bool(o, "configured"), bool(providers, "email"), bool(providers, "google"))
+            bool(o, "configured"), bool(providers, "email"), bool(providers, "google"),
+            user?.takeIf { it.has("guestExpiresAt") }?.let { number(it, "guestExpiresAt", 1, 8_640_000_000_000_000L) })
     }
     fun capabilities(o: JSONObject): Capabilities {
         bool(o, "deviceSync")

@@ -61,10 +61,11 @@ class AppRepository(context: Context) : AppController {
         val ticketId: String?, val createId: String, val fields: TicketFields, val initialFields: TicketFields,
         val operationId: String, val uploadId: String, val photo: File? = null, val mime: String = "",
         val pending: Boolean = false, val uploaded: MediaRef? = null, val uploadPending: Boolean = false,
+        val note: String = "", val initialNote: String = "",
     ) {
         val awaitingConfirmation get() = pending || uploadPending
         fun view() = DraftView(ticketId, fields, photo != null, if (photo != null) "已选择原票照片" else "",
-            operationId, uploadId, awaitingConfirmation, photo, initialFields)
+            operationId, uploadId, awaitingConfirmation, photo, initialFields, note, initialNote)
     }
 
     private fun current(expected: Long) = !closed && expected == api.epoch()
@@ -134,14 +135,16 @@ class AppRepository(context: Context) : AppController {
         sync = null; accountId = null; draft = null; pending.clear()
         coverGeneration++; coverWriting = false; confirmedSessionEpoch = null
     }
-    private fun expire(expected: Long) {
+    private fun expire(expected: Long, converted: Boolean = false) {
         synchronized(lock) {
             if (!current(expected)) return
             api.clearSession(); stopAccount()
             // This intentional invalidation owns the new anonymous generation.
             actionScope.set(api.epoch())
             publish { AppState(session = Session(configured = it.session?.configured ?: true,
-                emailEnabled = it.session?.emailEnabled ?: true, googleEnabled = it.session?.googleEnabled ?: false), error = "登录状态已失效，请重新登录。") }
+                emailEnabled = it.session?.emailEnabled ?: true, googleEnabled = it.session?.googleEnabled ?: false),
+                error = if (converted) "" else "登录状态已失效，请重新登录。",
+                message = if (converted) "票夹已保留，请使用刚绑定的方式登录。" else "") }
         }
     }
     override fun refresh() = refresh(api.epoch())
@@ -227,8 +230,19 @@ class AppRepository(context: Context) : AppController {
     private fun authAction(label: String, path: String, body: JSONObject, success: String, submission: AuthSubmission? = null) = run(label) { expected ->
         api.json(path, "POST", body, false); guard(expected); publish { it.copy(message = success, completedAuth = submission) }
     }
-    override fun login(email: String, password: String) = run("正在登录") { expected ->
-        val session = Wire.session(api.json("/api/auth/login", "POST", JSONObject().put("email", email).put("password", password), false))
+    override fun startGuest() = signIn("/api/auth/guest", JSONObject())
+    override fun login(email: String, password: String) =
+        signIn("/api/auth/login", JSONObject().put("email", email).put("password", password))
+
+    private fun signIn(path: String, body: JSONObject) = run("正在登录") { expected ->
+        if (accountId != null) return@run
+        val session = try {
+            Wire.session(api.json(path, "POST", body, false))
+        } catch (failure: ApiFailure) {
+            if (path == "/api/auth/guest" && failure.status in setOf(404, 405))
+                throw ApiFailure(message = "当前服务暂未开放游客体验，请使用其他方式登录。")
+            throw failure
+        }
         if (!session.authenticated) Wire.invalid()
         guard(expected); install(session, expected); if (foreground) synchronize(expected)
     }
@@ -309,7 +323,8 @@ class AppRepository(context: Context) : AppController {
             publish { it.copy(accountPasswordEmail = verifiedEmail, message = "请查收验证邮件，再输入验证码和刚设置的密码。") }
         } else {
             val methods = Wire.accountMethods(result)
-            publish { it.copy(accountMethods = methods, accountPasswordEmail = null, message = "邮箱密码登录方式已添加。") }
+            if (api.session?.guestExpiresAt != null) expire(expected, converted = true)
+            else publish { it.copy(accountMethods = methods, accountPasswordEmail = null, message = "邮箱密码登录方式已添加。") }
         }
     }
     override fun startGoogle(openBrowser: (String) -> Unit) = startGoogle(false, openBrowser)
@@ -345,7 +360,8 @@ class AppRepository(context: Context) : AppController {
         guard(expected); secrets.clear("google-proof")
         if (link) {
             val methods = Wire.accountMethods(result)
-            publish { it.copy(accountMethods = methods, message = "Google 登录方式已绑定。") }
+            if (api.session?.guestExpiresAt != null) expire(expected, converted = true)
+            else publish { it.copy(accountMethods = methods, message = "Google 登录方式已绑定。") }
             return@run
         }
         val session = Wire.session(result)
@@ -359,7 +375,7 @@ class AppRepository(context: Context) : AppController {
             if (closed) return
             api.cancelRequests(); stopAccount(); secrets.clear("google-proof")
             val previous = state.session
-            publish { AppState(session = previous?.copy(userId = null, csrfToken = "", email = "", name = ""), busy = "正在退出") }
+            publish { AppState(session = previous?.copy(userId = null, csrfToken = "", email = "", name = "", guestExpiresAt = null), busy = "正在退出") }
         }
         worker.execute {
             var error = ""
@@ -368,7 +384,7 @@ class AppRepository(context: Context) : AppController {
             finally {
                 synchronized(lock) {
                     api.clearSession(); stopAccount()
-                    publish { it.copy(session = it.session?.copy(userId = null, csrfToken = "", email = "", name = ""),
+                    publish { it.copy(session = it.session?.copy(userId = null, csrfToken = "", email = "", name = "", guestExpiresAt = null),
                         tickets = emptyList(), ready = false, connected = false, draft = null, busy = "", message = error.ifEmpty { "已退出。" }) }
                 }
             }
@@ -382,6 +398,7 @@ class AppRepository(context: Context) : AppController {
     private fun persistDraft(active: Draft) {
         val file = AtomicFile(File(draftDirectory(), "draft.json"))
         val body = JSONObject().put("ticketId", active.ticketId ?: JSONObject.NULL).put("createId", active.createId)
+            .put("note", active.note).put("initialNote", active.initialNote)
             .put("fields", Wire.fieldsJson(active.fields)).put("initialFields", Wire.fieldsJson(active.initialFields))
             .put("operationId", active.operationId).put("uploadId", active.uploadId).put("pending", active.pending).put("uploadPending", active.uploadPending)
             .put("photo", active.photo?.name ?: JSONObject.NULL).put("mime", active.mime)
@@ -404,7 +421,9 @@ class AppRepository(context: Context) : AppController {
             draft = Draft(Wire.nullable(data, "ticketId", 120), Wire.id(data, "createId"), Wire.fields(Wire.obj(data, "fields")),
                 Wire.fields(Wire.obj(data, "initialFields")), Wire.id(data, "operationId"), Wire.id(data, "uploadId"), photo,
                 Wire.string(data, "mime", 50), Wire.bool(data, "pending"),
-                uploadPending = if (data.has("uploadPending")) Wire.bool(data, "uploadPending") else false)
+                uploadPending = if (data.has("uploadPending")) Wire.bool(data, "uploadPending") else false,
+                note = if (data.has("note")) Wire.string(data, "note", MAX_NOTE_LENGTH * 2) else "",
+                initialNote = if (data.has("initialNote")) Wire.note(data, "initialNote") else "")
             publish { it.copy(draft = draft?.view()) }
         } catch (_: Exception) { publish { it.copy(error = "未提交草稿无法恢复，请重新选择原票。") } }
     }
@@ -421,12 +440,38 @@ class AppRepository(context: Context) : AppController {
     override fun editDraft(ticketId: String) = run {
         if (draft != null) { publish { it.copy(message = "请先完成或放弃当前草稿。") }; return@run }
         val ticket = state.tickets.find { it.id == ticketId } ?: throw ApiFailure(message = "该电影票已不可用。")
-        setDraft(Draft(ticket.id, ticket.id, ticket.fields, ticket.fields, UUID.randomUUID().toString(), UUID.randomUUID().toString()))
+        setDraft(Draft(ticket.id, ticket.id, ticket.fields, ticket.fields, UUID.randomUUID().toString(),
+            UUID.randomUUID().toString(), note = ticket.note, initialNote = ticket.note))
     }
-    override fun setDraftFields(fields: TicketFields) = run {
-        val active = draft ?: return@run
-        if (active.awaitingConfirmation) return@run
-        setDraft(active.copy(fields = fields))
+    // Photo/network leases end on rotation. A local edit remains valid for this owner and draft.
+    private fun localEdit(update: (Draft) -> Draft) {
+        val snapshot = state
+        val owner = snapshot.session?.userId ?: return
+        val operation = snapshot.draft?.operationId ?: return
+        synchronized(lock) {
+            if (closed) return
+            worker.execute {
+                synchronized(lock) {
+                    val active = draft
+                    if (!closed && owner == accountId && operation == active?.operationId && !active.awaitingConfirmation) {
+                        val next = update(active)
+                        // Keep the displayed edit authoritative even when AtomicFile fails. saveDraft
+                        // must durably record its pending operation before it can send a mutation.
+                        draft = next
+                        val stored = try { persistDraft(next); true } catch (_: Exception) { false }
+                        publish { it.copy(draft = next.view().copy(memoryOnly = !stored)) }
+                    }
+                }
+            }
+        }
+    }
+    override fun setDraftFields(fields: TicketFields) = localEdit { it.copy(fields = fields) }
+    override fun setDraftNote(value: String) {
+        if (value.length <= MAX_NOTE_LENGTH * 2) localEdit { it.copy(note = value) }
+    }
+    override fun resolveNoteConflict(latest: String, keepDraft: Boolean) = localEdit { active ->
+        if (state.tickets.find { it.id == active.ticketId }?.note != latest) active
+        else active.copy(note = if (keepDraft) active.note else latest, initialNote = latest)
     }
     override fun selectPhoto(uri: Uri) = run("正在读取照片") { expected ->
         val active = draft ?: throw ApiFailure(message = "请先新建或编辑电影票。")
@@ -470,8 +515,16 @@ class AppRepository(context: Context) : AppController {
         FIELD_NAMES.zip(active.fields.values()).forEachIndexed { index, (key, value) ->
             if (active.ticketId == null && value.isNotEmpty() || active.ticketId != null && value != active.initialFields.values()[index]) fields.put(key, value.trim())
         }
-        if (active.ticketId != null && fields.length() == 0 && active.photo == null) throw ApiFailure(message = "还没有修改内容。")
+        val noteChanged = active.note.trim() != active.initialNote
+        if (active.note.codePointCount(0, active.note.length) > MAX_NOTE_LENGTH)
+            throw ApiFailure(message = "备注最多 500 字。")
+        if (active.ticketId != null && fields.length() == 0 && active.photo == null && !noteChanged)
+            throw ApiFailure(message = "还没有修改内容。")
         val body = JSONObject().put("operationId", active.operationId).put("fields", fields)
+        if (noteChanged) {
+            body.put("note", active.note.trim())
+            if (active.ticketId != null) body.put("expectedNote", active.initialNote)
+        }
         if (active.photo != null) {
             publish(expected) { it.copy(busy = "正在上传或核对原票") }
             val uploaded = prepareDraftUpload(prepare = {
@@ -504,7 +557,13 @@ class AppRepository(context: Context) : AppController {
         publish(expected) { it.copy(busy = "正在确认保存") }
         active = active.copy(pending = true); setDraft(active)
         confirmDraftSubmission(active.operationId,
-            write = { api.json(path, method, body) },
+            write = {
+                try { api.json(path, method, body) }
+                catch (failure: ApiFailure) {
+                    if (failure.status == 412) refresh(expected)
+                    throw failure
+                }
+            },
             rejected = { if (current(expected)) setDraft(active.copy(pending = false)) },
             confirm = { receipt -> guard(expected); synchronize(expected, receipt); finishDraft(active, expected) })
     }
@@ -524,17 +583,27 @@ class AppRepository(context: Context) : AppController {
         finishDraft(active, expected)
         publish { it.copy(message = "当前草稿已关闭。") }
     }
-    private fun ticketAction(ticketId: String, kind: String) = run(if (kind == "delete") "正在删除" else "正在重新处理") { expected ->
-        if (state.tickets.none { it.id == ticketId }) throw ApiFailure(message = "该电影票已不可用。")
-        val key = "$kind:$ticketId"
-        val request = pending.getOrPut(key) { UUID.randomUUID().toString().let { it to JSONObject().put("operationId", it) } }
-        val receipt = applied(request.first) ?: Wire.receipt(api.json("/api/tickets/$ticketId" + if (kind == "process") "/process" else "",
-            if (kind == "delete") "DELETE" else "POST", request.second), request.first)
-        guard(expected); synchronize(expected, receipt); pending.remove(key)
-        publish { it.copy(message = if (kind == "delete") "删除已确认。" else "处理任务已登记。") }
-    }
-    override fun deleteTicket(ticketId: String) = ticketAction(ticketId, "delete")
-    override fun retryProcessing(ticketId: String) = ticketAction(ticketId, "process")
+    private fun ticketAction(ids: List<String>, process: Boolean = false) =
+        run(if (process) "正在重新处理" else "正在删除") { expected ->
+            val request = TicketCommand.prepare(ids, process)
+            if (!state.tickets.mapTo(hashSetOf()) { it.id }.containsAll(ids))
+                throw ApiFailure(message = "票夹已变化，请重新选择。")
+            val (operation, body) = synchronized(lock) {
+                guard(expected)
+                pending.getOrPut(request.key) {
+                    val id = UUID.randomUUID().toString()
+                    id to request.body(id)
+                }
+            }
+            val receipt = applied(operation) ?: Wire.receipt(api.json(request.path, request.method, body), operation)
+            guard(expected); synchronize(expected, receipt)
+            synchronized(lock) { guard(expected); pending.remove(request.key) }
+            publish { it.copy(message = if (process) "处理任务已登记。" else "已删除 ${ids.size} 张电影票。") }
+        }
+
+    override fun deleteTicket(ticketId: String) = ticketAction(listOf(ticketId))
+    override fun deleteTickets(ticketIds: List<String>) = ticketAction(ticketIds.toList())
+    override fun retryProcessing(ticketId: String) = ticketAction(listOf(ticketId), process = true)
     override fun clearCache() = run("正在清除本机缓存") { expected ->
         mediaJobs.forEach(MediaJob::close); cache?.clear(); guard(expected)
         publish { it.copy(message = "本机缓存已清理，云端记录仍保留。") }

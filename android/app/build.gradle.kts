@@ -1,7 +1,15 @@
+import java.security.MessageDigest
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
+}
+
+// Match the six public illustrations seeded by backend/guest_examples.py without bundling them in the APK.
+val publicCovers = (1..6).joinToString(",") { number ->
+    val file = layout.projectDirectory.file("../../demo/public/guide/$number.png")
+    val bytes = providers.fileContents(file).asBytes.get()
+    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }
 
 val productionOrigin = "https://keepsite.space"
@@ -20,6 +28,7 @@ android {
         versionCode = 6
         versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "PUBLIC_COVERS", "\"$publicCovers\"")
         buildConfigField("String", "API_BASE_URL", "\"$productionOrigin\"")
     }
     buildTypes {
@@ -33,6 +42,7 @@ android {
         viewBinding = true
     }
     sourceSets["main"].resources.directories.add("../../demo/src/features/tickets/dictionary")
+    sourceSets["androidTest"].assets.directories.add("../../demo/public/guide")
     sourceSets["test"].resources.directories.add("../../demo/tests/ticket-search")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
