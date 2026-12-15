@@ -507,7 +507,7 @@ class AppRepository(context: Context) : AppController {
         if (active.pending) {
             val receipt = applied(active.operationId)
             if (receipt != null) {
-                synchronize(expected, receipt); finishDraft(active, expected); return@run
+                confirmSavedDraft(active, expected, receipt); return@run
             }
         }
         if (active.ticketId == null && active.photo == null) throw ApiFailure(message = "请先选择原票照片。")
@@ -565,7 +565,26 @@ class AppRepository(context: Context) : AppController {
                 }
             },
             rejected = { if (current(expected)) setDraft(active.copy(pending = false)) },
-            confirm = { receipt -> guard(expected); synchronize(expected, receipt); finishDraft(active, expected) })
+            confirm = { receipt -> confirmSavedDraft(active, expected, receipt) })
+    }
+    private fun confirmSavedDraft(active: Draft, expected: Long, receipt: Receipt) {
+        synchronize(expected, receipt)
+        guard(expected)
+        if (draft?.operationId != active.operationId) return
+        val id = active.ticketId ?: active.createId
+        val current = state.tickets.find { it.id == id }
+        val submitted = active.note.trim()
+        if (submitted != active.initialNote && current?.note != submitted) {
+            // The first write was accepted. A retry must edit the saved ticket, never create a second copy.
+            val fields = current?.fields ?: active.fields
+            setDraft(Draft(id, id, fields, fields, UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                note = active.note, initialNote = current?.note.orEmpty()))
+            active.photo?.delete()
+            publish { it.copy(error = if (current == null) "电影票已被删除，仍可复制备注草稿。"
+                else "另一台设备随后修改了备注，最新内容为「${current.note.ifEmpty { "已清空" }}」。草稿已保留，请核对后再保存。") }
+            return
+        }
+        finishDraft(active, expected)
     }
     private fun finishDraft(active: Draft, expected: Long) {
         guard(expected)

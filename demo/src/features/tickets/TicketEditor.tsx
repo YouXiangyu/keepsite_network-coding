@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Camera, Check } from '@phosphor-icons/react';
 import { ApiError, assertSessionEpoch, errorMessage, getOperationStatus, getUploadStatus, mutate, sessionEpoch, uploadMedia, type SyncPosition } from '../../api';
-import { emptyFields, fieldNames, NOTE_LIMIT, type FieldName, type Ticket, type TicketFields } from '../../data';
+import { emptyFields, fieldNames, NOTE_LIMIT, type AppData, type FieldName, type Ticket, type TicketFields } from '../../data';
 import { NoteConflict, NoteField } from './TicketNote';
 import type { RunMutation, RunReconciliation } from '../../app/useAccountWorkspace';
 import { DraftPrompt } from '../../app/DraftGuard';
@@ -243,7 +243,14 @@ export default function TicketEditor({ tickets, copy, onCopy, busy, runMutation,
       onCancel: () => { if (alive.current) { setError('保存请求已取消，结果尚未确认。请核对保存结果，草稿仍保留。'); setUncertain(true); } },
       onSuccess: next => {
         if (!alive.current) return;
-        if (!next.tickets.some(ticket => ticket.id === id && ticket.deletedAt === null)) throw new Error('未返回已保存的电影票，请核对保存结果。');
+        const current = next.tickets.find(ticket => ticket.id === id && ticket.deletedAt === null);
+        if (!current) throw new Error('未返回已保存的电影票，请核对保存结果。');
+        if (noteChanged && (current.note ?? '') !== note.trim()) {
+          const submission = operation.current && submissions.current.get(operation.current.id);
+          if (submission) submission.applied = true;
+          reconcileDraft(next);
+          return;
+        }
         releasePreview(); onSaved(id);
       },
     });
@@ -266,53 +273,55 @@ export default function TicketEditor({ tickets, copy, onCopy, busy, runMutation,
   }, {
     onStart: () => { setError(''); setConfirmed(''); },
     onError: failure => { if (alive.current) setError(errorMessage(failure)); },
-    onSuccess: next => {
-      if (!alive.current) return;
-      const current = next.tickets.find(ticket => ticket.id === id);
-      const confirmed = [...submissions.current.values()].filter(submission => submission.applied);
-      if (current?.deletedAt != null || !current && (editing || confirmed.length > 0)) {
-        setDeleted(true);
-        setError('已保存的电影票已被删除。当前草稿保留，不能重新提交到已删除的记录。');
-        return;
-      }
-      if (submissions.current.size > 0 && confirmed.length === 0) {
-        setError('上次提交尚未确认，草稿仍保留。可以重试相同内容或稍后再次核对。');
-        return;
-      }
-      if (current) {
-        for (const submission of confirmed) {
-          if (submission.submittedNote !== undefined) {
-            if (submission.noteEdit === noteEdit.current) noteEdit.current = undefined;
-            else if (noteEdit.current !== undefined) setExpectedNote(submission.submittedNote);
-          }
-          for (const key of fieldNames) {
-            const submittedSequence = submission.fieldEdits[key];
-            if (submittedSequence !== undefined && (touched.current.get(key) ?? Infinity) <= submittedSequence) touched.current.delete(key);
-          }
-          if (submission.file && file.current === submission.file) {
-            file.current = null;
-            uploaded.current = null;
-            releasePreview();
-          }
-        }
-        const merged = { ...current.fields };
-        for (const key of touched.current.keys()) merged[key] = fields[key];
-        baseline.current = current.fields;
-        baselineSources.current = current.fieldSources;
-        setFields(merged);
-        if (noteEdit.current === undefined) {
-          setNote(current.note ?? '');
-          setExpectedNote(current.note ?? '');
-        }
-        if (!file.current) { setPreview(''); setPersistedMedia(current.media.original); setUploadStatus(''); }
-        setEditing(true);
-        if (operation.current && submissions.current.get(operation.current.id)?.applied) operation.current = null;
-      }
-      setUncertain(false);
-      if (current) setConfirmed('已核对保存结果，草稿中尚未提交的修改仍保留。再次保存会更新同一条记录。');
-      else setError('尚未找到保存记录，草稿保留，可以重试。');
-    },
+    onSuccess: reconcileDraft,
   });
+  function reconcileDraft(next: AppData) {
+    if (!alive.current) return;
+    const current = next.tickets.find(ticket => ticket.id === id);
+    const confirmed = [...submissions.current.values()].filter(submission => submission.applied);
+    if (current?.deletedAt != null || !current && (editing || confirmed.length > 0)) {
+      setDeleted(true);
+      setError('已保存的电影票已被删除。当前草稿保留，不能重新提交到已删除的记录。');
+      return;
+    }
+    if (submissions.current.size > 0 && confirmed.length === 0) {
+      setError('上次提交尚未确认，草稿仍保留。可以重试相同内容或稍后再次核对。');
+      return;
+    }
+    if (current) {
+      for (const submission of confirmed) {
+        if (submission.submittedNote !== undefined) {
+          if (submission.noteEdit === noteEdit.current && (current.note ?? '') === submission.submittedNote)
+            noteEdit.current = undefined;
+          else if (noteEdit.current !== undefined) setExpectedNote(submission.submittedNote);
+        }
+        for (const key of fieldNames) {
+          const submittedSequence = submission.fieldEdits[key];
+          if (submittedSequence !== undefined && (touched.current.get(key) ?? Infinity) <= submittedSequence) touched.current.delete(key);
+        }
+        if (submission.file && file.current === submission.file) {
+          file.current = null;
+          uploaded.current = null;
+          releasePreview();
+        }
+      }
+      const merged = { ...current.fields };
+      for (const key of touched.current.keys()) merged[key] = fields[key];
+      baseline.current = current.fields;
+      baselineSources.current = current.fieldSources;
+      setFields(merged);
+      if (noteEdit.current === undefined) {
+        setNote(current.note ?? '');
+        setExpectedNote(current.note ?? '');
+      }
+      if (!file.current) { setPreview(''); setPersistedMedia(current.media.original); setUploadStatus(''); }
+      setEditing(true);
+      if (operation.current && submissions.current.get(operation.current.id)?.applied) operation.current = null;
+    }
+    setUncertain(false);
+    if (current) setConfirmed('已核对保存结果，草稿中尚未提交的修改仍保留。再次保存会更新同一条记录。');
+    else setError('尚未找到保存记录，草稿保留，可以重试。');
+  }
   const feedbackBox = error && <p ref={feedback} className="form-error" role="alert">{error}</p>;
   return <section ref={page} className="ticket-editor-page"><DraftPrompt changed={changed} busy={busy} uncertain={!deleted && uncertain} />
     <span className="eyebrow">{editing ? 'Edit ticket' : 'New ticket'}</span>

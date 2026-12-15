@@ -75,7 +75,16 @@ export default function TicketNote({ ticket, runMutation, busy, draft, setDraft 
       operationId, note: text, expectedNote: draft.original,
     }), {
       onStart: () => { setSaving(true); setError(''); },
-      onSuccess: () => { if (alive.current) { setSaving(false); close(); } },
+      onSuccess: next => {
+        if (!alive.current) return;
+        setSaving(false);
+        const current = next.tickets.find(item => item.id === ticket.id && item.deletedAt === null);
+        if (!current) return;
+        if ((current.note ?? '') === text) { close(); return; }
+        // The receipt confirms our write, but a later edit already superseded it.
+        operation.current = undefined;
+        setDraft({ ...draft, original: text });
+      },
       onError: reason => { if (alive.current) { setSaving(false); setError(errorMessage(reason)); } },
       onCancel: () => { if (alive.current) { setSaving(false); setError('保存中断，备注仍在。请核对后重试。'); } },
     });

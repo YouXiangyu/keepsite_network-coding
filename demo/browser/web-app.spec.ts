@@ -391,6 +391,37 @@ test('long press and quick delete open a confirmation, never navigate or delete 
   expect(api.requests.filter(req => req.method === 'DELETE')).toHaveLength(1);
 });
 
+test('a late save receipt cannot dismiss a note overwritten on another device', async ({ page }) => {
+  const api = await mockApi(page, { user: 'a' });
+  const ticket = { ...sampleItem(), note: '原备注' };
+  api.data.set('a', { tickets: [ticket] });
+  await page.goto('/tickets/item-1');
+  for (const editor of [false, true]) {
+    const draft = editor ? '编辑页修改' : '详情页修改';
+    await page.getByRole(editor ? 'link' : 'button', { name: editor ? '编辑电影票' : '编辑备注' }).click();
+    const note = page.getByRole('textbox', { name: '备注', exact: true });
+    await note.fill(draft);
+    let originalOperation = '';
+    await page.route('**/api/tickets/item-1', async route => {
+      const body = route.request().postDataJSON();
+      originalOperation = body.operationId;
+      const previous = ticket.note;
+      ticket.note = body.note; ticket.version++; api.revision++;
+      // Another device restores the previous text before we receive the acknowledgement.
+      ticket.note = previous; ticket.version++; api.revision++;
+      await route.fulfill({ json: { serverId: 'web-server', operationId: originalOperation, committedCursor: api.revision } });
+    }, { times: 1 });
+    const save = page.getByRole('button', { name: editor ? '保存电影票' : '保存备注' });
+    await save.click();
+    await expect(page.getByRole('button', { name: '保留我的草稿' })).toBeVisible();
+    await expect(note).toHaveValue(draft);
+    await page.getByRole('button', { name: '保留我的草稿' }).click();
+    await save.click();
+    await expect(page.locator('.ticket-note p')).toHaveText(draft);
+    expect(api.requests.filter(r => r.method === 'PATCH').at(-1)!.body.operationId).not.toBe(originalOperation);
+  }
+});
+
 test('conflicting and remotely deleted notes preserve the local draft', async ({ page }) => {
   const api = await mockApi(page, { user: 'a' });
   const ticket = { ...sampleItem(), note: '上次保存' };
