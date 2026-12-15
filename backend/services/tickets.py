@@ -23,6 +23,7 @@ def apply(store, user_id, identifier, action, body):
             return receipt(store, db, user_id, body.operationId)
         stamp = now_ms()
         should_process = False
+        changed_ids = body.ticketIds if action == "batch-delete" else [identifier]
         if action == "create":
             if db.execute("SELECT 1 FROM tickets WHERE user_id=? AND id=?", (user_id, identifier)).fetchone():
                 raise StoreError(409, "电影票已创建或已删除，不能重复创建。")
@@ -34,12 +35,18 @@ def apply(store, user_id, identifier, action, body):
             should_process = store.processing_enabled
         elif action == "update":
             row = store.ticket(db, user_id, identifier)
+            if "note" in body.model_fields_set:
+                saved = db.execute("SELECT note FROM ticket_notes WHERE user_id=? AND ticket_id=?",
+                                   (user_id, identifier)).fetchone()
+                if (saved["note"] if saved else "") != body.expectedNote:
+                    raise StoreError(412, "备注已在另一台设备更新。草稿已保留，请核对后再保存。")
             fields, sources = json.loads(row["fields"]), json.loads(row["field_sources"])
             changes = body.fields.model_dump(exclude_unset=True)
             fields.update(changes)
             sources.update({key: "user" for key in changes})
             original = body.originalAssetId or row["original_asset_id"]
-            store.attach_asset(db, user_id, original)
+            if body.originalAssetId is not None:
+                store.attach_asset(db, user_id, original)
             input_changed = original != row["original_asset_id"] or any(key in changes for key in ("title", "showtime"))
             if original != row["original_asset_id"]:
                 for name in fields:
@@ -47,14 +54,20 @@ def apply(store, user_id, identifier, action, body):
                         fields[name], sources[name] = "", "empty"
             db.execute("UPDATE tickets SET fields=?,field_sources=?,original_asset_id=?,poster_asset_id=?,version=version+1,input_version=input_version+?,updated_at=?,operation_id=? WHERE user_id=? AND id=?",
                        (encode(fields), encode(sources), original, row["poster_asset_id"], int(input_changed), stamp, body.operationId, user_id, identifier))
+            if original != row["original_asset_id"]:
+                store.retire_original(db, user_id, row["original_asset_id"])
             if input_changed:
                 cancel_current(db, user_id, identifier)
                 should_process = store.processing_enabled
-        elif action == "delete":
-            store.ticket(db, user_id, identifier)
-            db.execute("UPDATE tickets SET deleted_at=?,updated_at=?,version=version+1,input_version=input_version+1,operation_id=? WHERE user_id=? AND id=?",
-                       (stamp, stamp, body.operationId, user_id, identifier))
-            cancel_current(db, user_id, identifier)
+        elif action in ("delete", "batch-delete"):
+            # A missing or unauthorized row rolls back the whole selection.
+            for ticket_id in changed_ids:
+                row = store.ticket(db, user_id, ticket_id)
+                db.execute("UPDATE tickets SET deleted_at=?,updated_at=?,version=version+1,input_version=input_version+1,operation_id=? WHERE user_id=? AND id=?",
+                           (stamp, stamp, body.operationId, user_id, ticket_id))
+                db.execute("DELETE FROM ticket_notes WHERE user_id=? AND ticket_id=?", (user_id, ticket_id))
+                store.retire_original(db, user_id, row["original_asset_id"])
+                cancel_current(db, user_id, ticket_id)
         elif action == "process":
             store.ticket(db, user_id, identifier)
             if not store.processing_enabled:
@@ -64,13 +77,20 @@ def apply(store, user_id, identifier, action, body):
             should_process = True
         else:
             raise ValueError("Unknown ticket action")
+        if "note" in body.model_fields_set:
+            if body.note:
+                db.execute("""INSERT INTO ticket_notes VALUES (?,?,?) ON CONFLICT(user_id,ticket_id)
+                              DO UPDATE SET note=excluded.note""", (user_id, identifier, body.note))
+            else:
+                db.execute("DELETE FROM ticket_notes WHERE user_id=? AND ticket_id=?", (user_id, identifier))
         if should_process:
             enqueue(store, db, user_id, identifier)
         db.execute("INSERT INTO operations VALUES (?,?,?,?)", (user_id, body.operationId, fingerprint, stamp))
         store.ensure_sync_baseline(db, user_id)
-        store.bump(db, user_id)
-        changed = db.execute("SELECT * FROM tickets WHERE user_id=? AND id=?", (user_id, identifier)).fetchone()
-        store.record_ticket_change(db, user_id, present_ticket(store, db, user_id, changed))
+        for ticket_id in changed_ids:
+            store.bump(db, user_id)
+            changed = db.execute("SELECT * FROM tickets WHERE user_id=? AND id=?", (user_id, ticket_id)).fetchone()
+            store.record_ticket_change(db, user_id, present_ticket(store, db, user_id, changed))
         result = receipt(store, db, user_id, body.operationId)
     store.processing_wake()
     return result

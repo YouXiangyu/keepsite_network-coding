@@ -96,6 +96,7 @@ class Store:
                     user_id TEXT NOT NULL REFERENCES users(id), asset_id TEXT NOT NULL REFERENCES assets(id),
                     PRIMARY KEY(user_id,asset_id)
                 );
+                CREATE TABLE IF NOT EXISTS guest_media_cleanup (object_key TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS upload_receipts (
                     user_id TEXT NOT NULL, asset_id TEXT NOT NULL,
                     PRIMARY KEY(user_id,asset_id),
@@ -111,6 +112,11 @@ class Store:
                     PRIMARY KEY(user_id,id),
                     FOREIGN KEY(user_id,original_asset_id) REFERENCES asset_grants(user_id,asset_id),
                     FOREIGN KEY(user_id,poster_asset_id) REFERENCES asset_grants(user_id,asset_id)
+                );
+                CREATE TABLE IF NOT EXISTS ticket_notes (
+                    user_id TEXT NOT NULL, ticket_id TEXT NOT NULL, note TEXT NOT NULL,
+                    PRIMARY KEY(user_id,ticket_id),
+                    FOREIGN KEY(user_id,ticket_id) REFERENCES tickets(user_id,id) ON DELETE CASCADE
                 );
                 CREATE TABLE IF NOT EXISTS operations (
                     user_id TEXT NOT NULL REFERENCES users(id), id TEXT NOT NULL,
@@ -278,10 +284,17 @@ class Store:
         return row
 
     @staticmethod
+    def has_live_reference(db, user_id, identifier):
+        return db.execute(
+            "SELECT 1 FROM tickets WHERE user_id=? AND deleted_at IS NULL "
+            "AND (original_asset_id=? OR poster_asset_id=?) LIMIT 1",
+            (user_id, identifier, identifier),
+        ).fetchone() is not None
+
+    @staticmethod
     def referenced_asset(db, user_id, identifier):
         asset = Store.asset(db, user_id, identifier)
-        reference = db.execute("SELECT 1 FROM tickets WHERE user_id=? AND deleted_at IS NULL AND (original_asset_id=? OR poster_asset_id=?) LIMIT 1", (user_id, identifier, identifier)).fetchone()
-        if not reference:
+        if not Store.has_live_reference(db, user_id, identifier):
             raise StoreError(404, "图片不存在或无权访问。")
         return asset
 
@@ -296,6 +309,13 @@ class Store:
         db.execute("UPDATE upload_intents SET status='attached',updated_at=? WHERE user_id=? AND asset_id=? AND status IN ('pending','stored')",
                    (now_ms(), user_id, identifier))
         return asset
+
+    @staticmethod
+    def retire_original(db, user_id, identifier):
+        """Close unverified uploads on last removal. Independent, verified uploads keep their receipts."""
+        if not Store.has_live_reference(db, user_id, identifier):
+            db.execute("UPDATE upload_intents SET status='attached',updated_at=? "
+                       "WHERE user_id=? AND asset_id=? AND status='pending'", (now_ms(), user_id, identifier))
 
     @staticmethod
     def ticket(db, user_id, identifier):

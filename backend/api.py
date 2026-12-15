@@ -8,7 +8,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from .backups import create_account_backup
-from .contracts import CreateTicket, Identifier, Operation, UpdateTicket
+from .contracts import CreateTicket, DeleteTickets, Identifier, Operation, UpdateTicket
 from .media import MAX_IMAGE_BYTES, persist_image, upload_status
 from .object_storage import S3ObjectStore
 from .services import tickets
@@ -83,7 +83,8 @@ def install_routes(app: FastAPI, store, sync_http):
         with store.transaction() as db:
             asset = dict(store.referenced_asset(db, current_user(request), asset_id))
         url, expires_at, transport = f"/api/media/{asset['id']}", now_ms() + 60_000, "server"
-        if isinstance(store.storage, S3ObjectStore) and os.environ.get("KEEPSITE_DIRECT_DOWNLOAD") == "1":
+        if ("guestExpiresAt" not in request.state.user and isinstance(store.storage, S3ObjectStore)
+                and os.environ.get("KEEPSITE_DIRECT_DOWNLOAD") == "1"):
             url, expires_at = store.storage.download_url(asset["object_key"])
             transport = "s3"
         return {"url": url, "expiresAt": expires_at, "transport": transport,
@@ -101,6 +102,10 @@ def install_routes(app: FastAPI, store, sync_http):
     @app.post("/api/tickets")
     def create(request: Request, body: CreateTicket):
         return tickets.apply(store, current_user(request), body.id, "create", body)
+
+    @app.post("/api/tickets/batch-delete")
+    def batch_delete(request: Request, body: DeleteTickets):
+        return tickets.apply(store, current_user(request), None, "batch-delete", body)
 
     @app.patch("/api/tickets/{identifier}")
     def update(request: Request, identifier: str, body: UpdateTicket):

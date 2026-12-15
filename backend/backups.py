@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 
 from . import filesystem
-from .contracts import FIELD_NAMES, Identifier, TicketFields
+from .contracts import FIELD_NAMES, NOTE_LIMIT, Identifier, TicketFields
 from .media import image_info, MAX_IMAGE_BYTES
 from .object_storage import LocalObjectStore, StorageError
 from .state import account_state
@@ -60,6 +60,7 @@ def snapshot_account(store, user_id):
         user = dict(store.require_user(db, user_id))
         preference = db.execute("SELECT cover_preference FROM account_preferences WHERE user_id=?", (user_id,)).fetchone()
         tickets = [dict(row) for row in db.execute("SELECT * FROM tickets WHERE user_id=? ORDER BY id", (user_id,))]
+        notes = dict(db.execute("SELECT ticket_id,note FROM ticket_notes WHERE user_id=?", (user_id,)))
         operations = [dict(row) for row in db.execute("SELECT * FROM operations WHERE user_id=? ORDER BY id", (user_id,))]
         identifiers = {row[key] for row in tickets for key in ("original_asset_id", "poster_asset_id") if row[key]}
         assets = [dict(store.asset(db, user_id, identifier)) for identifier in sorted(identifiers)]
@@ -71,14 +72,14 @@ def snapshot_account(store, user_id):
             WHERE p.user_id=? AND t.deleted_at IS NULL AND t.input_version=j.input_version
             AND t.original_asset_id=j.original_asset_id AND j.status!='cancelled'""", (user_id,))]
     return {"schemaVersion": 3, "user": user, "tickets": tickets, "operations": operations, "assets": assets,
-            "posterSources": sources, "processingStates": processing,
+            "posterSources": sources, "processingStates": processing, "ticketNotes": notes,
             "coverPreference": preference[0] if preference else "poster"}
 
 
 def _validate(manifest, user_id):
     required = {"schemaVersion", "user", "tickets", "operations", "assets"}
     if (not isinstance(manifest, dict) or not required <= set(manifest)
-            or set(manifest) - required - {"posterSources", "processingStates", "coverPreference"} or manifest["schemaVersion"] != 3):
+            or set(manifest) - required - {"posterSources", "processingStates", "coverPreference", "ticketNotes"} or manifest["schemaVersion"] != 3):
         raise BackupError("Unsupported backup format")
     if manifest.get("coverPreference", "poster") not in ("poster", "original"):
         raise BackupError("Invalid cover preference")
@@ -140,6 +141,14 @@ def _validate(manifest, user_id):
             referenced.add(identifier)
     if referenced != set(assets):
         raise BackupError("Unexpected unreferenced media")
+    notes = manifest.get("ticketNotes", {})
+    if not isinstance(notes, dict):
+        raise BackupError("Invalid ticket notes")
+    for ticket_id, note in notes.items():
+        ticket = indexed["tickets"].get(ticket_id)
+        if (not ticket or ticket["deleted_at"] is not None or not isinstance(note, str)
+                or not note.strip() or len(note) > NOTE_LIMIT):
+            raise BackupError("Invalid ticket note")
     for row in indexed["operations"].values():
         if row["user_id"] != user_id or not isinstance(row["fingerprint"], str) or not HASH.fullmatch(row["fingerprint"]):
             raise BackupError("Invalid operation")
@@ -265,6 +274,8 @@ def restore_account_backup(archive: Path, destination: Path, *, user_id: str):
                 _insert(db, "assets", manifest["assets"])
                 db.executemany("INSERT INTO asset_grants VALUES (?,?)", ((user_id, identifier) for identifier in indexed["assets"]))
                 _insert(db, "tickets", manifest["tickets"])
+                db.executemany("INSERT INTO ticket_notes VALUES (?,?,?)",
+                               ((user_id, key, value) for key, value in manifest.get("ticketNotes", {}).items()))
                 _insert(db, "operations", manifest["operations"])
                 for source in manifest.get("posterSources", []):
                     db.execute("INSERT INTO poster_sources VALUES (?,?,?,?)",
