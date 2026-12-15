@@ -53,7 +53,7 @@ export function DraftPrompt({ changed, uncertain, busy }: { changed: boolean; un
     };
   }, [guard, active, uncertain, busy]);
   return <WebDialog open={open} onOpenChange={setOpen} title={signingOut && busy ? '保存尚未完成，仍要退出？' : uncertain ? '保存结果尚未确认' : '放弃未保存的修改？'}>
-    <p>{signingOut && busy ? '本次提交可能已发送。退出后请重新登录核对，未提交的草稿将丢失。' : uncertain ? '上次提交可能已保存。请先核对结果，避免重复录入。' : '离开后，本次选择的照片和填写的内容将会丢失。'}</p>
+    <p>{signingOut && busy ? '本次提交可能已发送，建议等保存完成再退出。未提交的草稿将丢失。' : uncertain ? '上次提交可能已保存。请先核对结果，避免重复录入。' : '离开后，本次选择的照片和填写的内容将会丢失。'}</p>
     <div className="action-row">
       <button type="button" className="primary-button" onClick={() => setOpen(false)}>{uncertain ? '返回核对' : '继续编辑'}</button>
       <button type="button" disabled={busy && !signingOut} className="danger-button" onClick={() => {

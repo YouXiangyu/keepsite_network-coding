@@ -151,12 +151,18 @@ const server = createServer(async (request, response) => {
       } else if (pathname === '/api/tickets' && method === 'POST') {
         if (workspace.data.tickets.some(item => item.id === body.id)) return respond(response, pathname, method, { detail: '票根已创建，请核对后编辑。' }, 409);
         const ticket = sampleItem(body.id);
+        if (body.note) ticket.note = body.note;
         ticket.processing = { status: 'queued', error: null };
         ticket.fields = { title: '', cinema: '', hall: '', seat: '', showtime: '', ...body.fields };
         workspace.data.tickets.push(ticket);
       } else if (pathname.startsWith('/api/tickets/') && method === 'PATCH') {
         const item = workspace.data.tickets.find(item => item.id === pathname.split('/')[3]);
         if (!item || item.deletedAt !== null) return respond(response, pathname, method, { detail: '票根不存在。' }, 404);
+        if ('note' in body) {
+          if ((body.expectedNote ?? '') !== (item.note ?? '')) return respond(response, pathname, method, { detail: '备注已更新' }, 412);
+          if (body.note) item.note = body.note;
+          else delete item.note;
+        }
         Object.assign(item.fields, body.fields);
         if (body.originalAssetId) item.media.original = { ...media(), assetId: body.originalAssetId, sha256: body.originalAssetId, url: '/api/media/' + body.originalAssetId, size: body.originalAssetId === otherHash ? otherPng.length : image.length };
         item.version += 1;

@@ -3,10 +3,42 @@ import assert from 'node:assert/strict';
 import { validateData, validPosterSource } from '../src/data.ts';
 import { processingActive, processingDescription } from '../src/features/tickets/processing.ts';
 import { sampleData, media, posterSource } from './web-fixtures.mjs';
+import { posterPalette } from '../src/features/tickets/posterPalette.ts';
+
+test('poster sampling keeps distinct local tones and their positions without reading transparent padding', () => {
+  const blue = [20, 68, 168, 255], gold = [241, 185, 64, 255];
+  const pixels = new Uint8ClampedArray([...blue, ...blue, ...gold, 255, 0, 0, 0]);
+  const palette = posterPalette(pixels, 4, 1);
+  assert.deepEqual(palette, [
+    { rgb: 'rgb(20, 68, 168)', x: 25, y: 50 },
+    { rgb: 'rgb(241, 185, 64)', x: 63, y: 50 },
+  ]);
+  assert.deepEqual(posterPalette(new Uint8ClampedArray(16), 2, 2), []);
+  assert.deepEqual(posterPalette(pixels, 7, 2), []);
+});
+
+test('plain black or white posters remain stable and never invent a color', () => {
+  for (const n of [0, 255]) {
+    const pixels = new Uint8ClampedArray([n, n, n, 255]);
+    assert.deepEqual(posterPalette(pixels, 1, 1), [{ rgb: 'rgb(' + [n, n, n].join(', ') + ')', x: 50, y: 50 }]);
+  }
+});
 
 test('empty ticket libraries and unprocessed saved originals are valid', () => {
   validateData({ tickets: [] }); validateData(sampleData());
   const data = sampleData(); data.tickets[0].media.original = media('not_configured'); validateData(data);
+});
+
+test('optional notes preserve line breaks, reject invalid data and count Unicode code points', () => {
+  const data = sampleData();
+  data.tickets[0].note = '影院\n🎬';
+  validateData(data);
+  data.tickets[0].note = '🎬'.repeat(500);
+  validateData(data);
+  for (const value of [42, null, '长'.repeat(501)]) {
+    data.tickets[0].note = value;
+    assert.throws(() => validateData(data));
+  }
 });
 test('media cannot claim unrelated origins or malformed hashes', () => {
   const data = sampleData(); data.tickets[0].media.original.url = 'https://evil.test/photo';

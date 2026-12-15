@@ -2,7 +2,23 @@ import type { TicketOrder } from '../features/tickets/collections';
 
 export type Route = { type: 'tickets' | 'devices' | 'new' | 'mine' | 'months' | 'not-found' }
   | { type: 'month'; month: string } | { type: 'detail' | 'edit'; id: string; from: string };
-export interface ListContext { path: string; search: string; sort: TicketOrder; allMonths?: true }
+export type TicketFilter = 'notes' | 'incomplete' | 'originals';
+export interface ListContext {
+  path: string;
+  search: string;
+  sort: TicketOrder;
+  allMonths?: true;
+  filter?: TicketFilter;
+  day?: string;
+}
+const validFilter = (value: string | null): value is TicketFilter =>
+  value === 'notes' || value === 'incomplete' || value === 'originals';
+function validDay(path: string, value: string | null): value is string {
+  if (!value || !path.startsWith('/months/') || !/^\d{2}$/.test(value)) return false;
+  const date = path.slice(8) + '-' + value;
+  const parsed = new Date(date + 'T00:00:00Z');
+  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().startsWith(date);
+}
 const routeOrigin = 'https://keepsite.invalid';
 const monthPattern = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
 const validMonth = (month: string) => month.length === 7 && monthPattern.test(month);
@@ -21,7 +37,10 @@ export function listContext(path: string): ListContext | null {
     const url = new URL(path, routeOrigin), pathname = listPathname(url.pathname);
     if (!pathname) return null;
     const searches = url.searchParams.getAll('search'), sorts = url.searchParams.getAll('sort');
+    const filters = url.searchParams.getAll('filter'), days = url.searchParams.getAll('day');
     return { path: pathname, search: searches.length === 1 ? searches[0] : '', sort: sorts.length === 1 && (sorts[0] === 'oldest' || sorts[0] === 'showtime') ? sorts[0] : 'recent',
+      ...(filters.length === 1 && validFilter(filters[0]) ? { filter: filters[0] } : {}),
+      ...(days.length === 1 && validDay(pathname, days[0]) ? { day: days[0] } : {}),
       ...(pathname.startsWith('/months/') && url.searchParams.get('origin') === 'months' ? { allMonths: true } : {}) };
   } catch { return null; }
 }
@@ -32,6 +51,8 @@ export function listPath(context: ListContext): string {
   if (context.search) query.set('search', context.search);
   if (context.allMonths && pathname.startsWith('/months/')) query.set('origin', 'months');
   if (context.sort !== 'recent') query.set('sort', context.sort);
+  if (context.filter) query.set('filter', context.filter);
+  if (context.day && validDay(pathname, context.day)) query.set('day', context.day);
   const suffix = query.toString();
   return pathname + (suffix ? `?${suffix}` : '');
 }
@@ -43,7 +64,9 @@ function safeSource(path: string): string {
     if (url.origin !== routeOrigin || url.pathname !== rawPath) return '/tickets';
     const keys = [...url.searchParams.keys()];
     if (url.pathname === '/mine' || url.pathname === '/months') return keys.length ? '/tickets' : url.pathname;
-    if (!listPathname(rawPath) || rawPath === '/' || keys.some(key => !['search', 'sort', 'origin'].includes(key)) ||
+    if (!listPathname(rawPath) || rawPath === '/' || keys.some(key => !['search', 'sort', 'origin', 'filter', 'day'].includes(key)) ||
+      url.searchParams.has('day') && !validDay(rawPath, url.searchParams.get('day')) ||
+      url.searchParams.has('filter') && !validFilter(url.searchParams.get('filter')) ||
       new Set(keys).size !== keys.length || url.searchParams.has('origin') && (!rawPath.startsWith('/months/') || url.searchParams.get('origin') !== 'months') ||
       url.searchParams.has('sort') && !['recent', 'oldest', 'showtime'].includes(url.searchParams.get('sort')!)) return '/tickets';
     return listPath(listContext(path)!);

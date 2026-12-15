@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, DownloadSimple } from '@phosphor-icons/react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Brand } from './AuthGate';
+import { Brand } from './app/Cinema';
 
 import { latestAndroidRelease, type AndroidRelease } from './api';
 
 export default function AndroidDownload() {
-  const mine = new URLSearchParams(location.search).get('from') === 'mine';
+  const from = new URLSearchParams(location.search).get('from');
+  const mine = from === 'mine';
   const [result, setResult] = useState<AndroidRelease | null>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -21,7 +22,7 @@ export default function AndroidDownload() {
     return () => controller.abort();
   }, [attempt]);
   return <main className="android-download"><div className="download-card">
-    <Brand />
+    <div className="download-brand"><a href="/about"><Brand /></a></div>
     <span className="eyebrow">ANDROID APP</span>
     <h1>下载 Android App</h1>
     <p className="download-intro">在手机上录入和查看电影票，与网页端使用同一账号同步。</p>
@@ -39,6 +40,6 @@ export default function AndroidDownload() {
           <p>{result.notes.trim() || '此版本未提供版本说明。'}</p>
         </details>
       </div>}
-    <a className="auth-text-button download-back" href={mine ? '/mine' : '/login'}><ArrowLeft size={16} />返回{mine ? '我的' : '登录页'}</a>
+    <a className="auth-text-button download-back" href={mine ? '/mine' : from === 'about' ? '/about' : '/login'}><ArrowLeft size={16} />返回{mine ? '我的' : from === 'about' ? '介绍页' : '登录页'}</a>
   </div></main>;
 }

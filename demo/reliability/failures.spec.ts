@@ -46,6 +46,45 @@ test('JSON save body timeout releases the form, retains its photo and draft, and
   await expect(page.getByRole('heading', { name: '慢响应中的票根', exact: true })).toBeVisible();
 });
 
+for (const mode of ['clear', 'continue', 'conflict']) {
+  test('note reconciles after a lost create response: ' + mode, async ({ page, request }) => {
+    await page.clock.install();
+    await page.goto('/tickets/new');
+    await page.getByLabel('选择原票照片').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
+    const input = page.getByLabel('备注', { exact: true });
+    await input.fill('已发出的备注');
+    await hang(request, '/api/tickets', 'POST');
+    await waitForHeaders(page, '/api/tickets', () => page.getByRole('button', { name: '保存电影票' }).click());
+    await page.clock.fastForward(30_001);
+    await expect(page.getByRole('alert')).toContainText('请求超时');
+    const id = (await status(request)).requests.find((entry: any) => entry.path === '/api/tickets').body.id;
+    if (mode !== 'clear') await input.fill('后来补写的备注');
+    if (mode === 'conflict') {
+      const other = await request.patch('/api/tickets/' + id, {
+        headers: { 'X-CSRF-Token': 'csrf-a' },
+        data: { operationId: 'other-note', expectedNote: '已发出的备注', note: '其他设备的备注' },
+      });
+      expect(other.ok()).toBe(true);
+    }
+    await page.getByRole('button', { name: '核对保存结果，保留草稿' }).click();
+    await expect(page.getByRole('heading', { name: '编辑电影票' })).toBeVisible();
+    await expect(input).toHaveValue(mode === 'clear' ? '已发出的备注' : '后来补写的备注');
+    if (mode === 'clear') await input.fill('');
+    if (mode === 'conflict') {
+      await expect(page.getByRole('alert')).toContainText('其他设备的备注');
+      await expect(page.getByRole('button', { name: '保存电影票' })).toBeDisabled();
+      await page.getByRole('button', { name: '保留我的草稿' }).click();
+    }
+    await page.getByRole('button', { name: '保存电影票' }).click();
+    await expect(page.locator('.ticket-note')).toBeVisible();
+    const records = (await (await request.get('/api/sync/snapshot')).json()).tickets.filter((item: any) => item.id === id);
+    expect(records).toHaveLength(1);
+    if (mode === 'clear') expect(records[0]).not.toHaveProperty('note');
+    else expect(records[0].note).toBe('后来补写的备注');
+    await request.post('/__test/release');
+  });
+}
+
 test('logout during a stalled save cannot publish the old response into a replacement account', async ({ page, request }) => {
   await page.goto('/tickets/item-1/edit');
   await page.getByLabel('影院').fill('旧账户的草稿');
