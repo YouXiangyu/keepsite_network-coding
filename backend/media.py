@@ -141,6 +141,7 @@ def recover_pending_uploads(store, *, limit=3, stopping=lambda: False):
 class UploadRecovery:
     """Small periodic reconciliation batches; no OCR or generation worker."""
     def __init__(self, store, *, interval=30):
+        self.expire_guests = None
         self.store, self.interval = store, interval
         self.stopping = threading.Event()
         self.thread = threading.Thread(target=self._run, name="keepsite-upload-recovery", daemon=True)
@@ -151,6 +152,8 @@ class UploadRecovery:
     def _run(self):
         while not self.stopping.is_set():
             try:
+                if self.expire_guests:
+                    self.expire_guests()
                 recover_pending_uploads(self.store, stopping=self.stopping.is_set)
             except sqlite3.Error:
                 logging.getLogger(__name__).warning("Upload reconciliation database temporarily unavailable")

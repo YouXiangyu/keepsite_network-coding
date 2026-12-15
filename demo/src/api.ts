@@ -2,7 +2,7 @@ import { validateData, validMedia, validTicket, type Ticket, type MediaRef } fro
 import { bytesOf, validPeerEnvelope, type ClientPeerMessage, type PeerMessage } from './media/peerProtocol';
 
 export const API_BASE = '';
-export interface User { id: string; email: string; name: string }
+export interface User { id: string; email: string; name: string; guestExpiresAt?: number }
 export interface AuthSession {
   authenticated: boolean;
   user?: User;
@@ -133,7 +133,9 @@ function validateSession(value: unknown): AuthSession {
 }
 function requireSignedIn(session: AuthSession): SignedInSession {
   if (!session.authenticated || !session.user || typeof session.user.id !== 'string' || !session.user.id || typeof session.user.email !== 'string'
-      || typeof session.user.name !== 'string' || typeof session.csrfToken !== 'string' || !session.csrfToken) {
+      || typeof session.user.name !== 'string'
+      || session.user.guestExpiresAt !== undefined && (!Number.isSafeInteger(session.user.guestExpiresAt) || session.user.guestExpiresAt <= 0)
+      || typeof session.csrfToken !== 'string' || !session.csrfToken) {
     throw new ApiError('登录状态不完整，请重新登录。', 401);
   }
   return session as SignedInSession;
@@ -216,6 +218,12 @@ export async function getSession(signal?: AbortSignal) {
   const result = await jsonRequest('/api/auth/session', { signal });
   assertSessionEpoch(scope);
   return validateSession(result);
+}
+export async function startGuest() {
+  const scope = epoch;
+  const result = await jsonRequest('/api/auth/guest', { method: 'POST', ...jsonBody({}) });
+  assertSessionEpoch(scope);
+  return requireSignedIn(validateSession(result));
 }
 export async function signIn(email: string, password: string) {
   const scope = epoch;

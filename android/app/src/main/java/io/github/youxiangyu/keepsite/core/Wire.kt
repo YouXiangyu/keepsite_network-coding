@@ -126,7 +126,8 @@ object Wire {
         val user = if (signedIn) obj(o, "user") else null
         return Session(user?.let { text(it, "id", 200) }, user?.let { string(it, "email", 254) } ?: "",
             user?.let { string(it, "name", 200) } ?: "", if (signedIn) text(o, "csrfToken", 500) else "",
-            bool(o, "configured"), bool(providers, "email"), bool(providers, "google"))
+            bool(o, "configured"), bool(providers, "email"), bool(providers, "google"),
+            user?.takeIf { it.has("guestExpiresAt") }?.let { number(it, "guestExpiresAt", 1) })
     }
     fun capabilities(o: JSONObject): Capabilities {
         bool(o, "deviceSync")

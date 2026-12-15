@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { ArrowLeft, ArrowRight, CheckCircle, CircleNotch, Stack } from '@phosphor-icons/react';
 import {
   ApiError, cancelSessionRequests, errorMessage, forgotPassword, getSession, installSession,
-  onSessionExpired, registerAccount, resendCode, resetPassword, signIn, verifyEmail,
+  onSessionExpired, registerAccount, resendCode, resetPassword, signIn, startGuest, verifyEmail,
   type AuthSession, type SignedInSession,
 } from './api';
 import { navigate, useLocationPath } from './navigation';
@@ -71,7 +71,10 @@ export default function AuthGate({ children }: { children: (session: SignedInSes
       if (!live) return;
       installSession(next);
       setSession(next);
-      setServiceError(!next.authenticated && googleFailure.current ? 'Google 登录未完成，请重试。' : '');
+      const query = new URL(window.location.href).searchParams;
+      setServiceError(!next.authenticated && (query.get('guest_registered') === '1' || query.get('account_link') === 'success')
+        ? '票夹已保留，请使用刚绑定的方式登录。'
+        : !next.authenticated && googleFailure.current ? 'Google 登录未完成，请重试。' : '');
       if (next.authenticated && (modes.includes(route) || path === '/')) navigate('/tickets', true);
     }).catch(error => {
       if (!live) return;
@@ -226,6 +229,9 @@ function AuthPage({ mode, session, serviceError, retry, onSignedIn }: {
             {session.providers.google ? '使用 Google 继续' : 'Google 登录暂不可用'}
           </button><div className="auth-divider"><span>或使用邮箱</span></div>
         </>}
+        {mode === 'login' && session.configured && <p><button type="button" className="secondary-button" disabled={busy}
+          onClick={() => void perform(async () => onSignedIn(await startGuest()))}>以游客身份体验</button>
+          <small>票夹保留七天。到期前绑定邮箱或 Google 即可保留。退出后将无法找回未绑定的票夹。</small></p>}
         <form onSubmit={submit} className="auth-form">
           <fieldset disabled={!emailAvailable || busy}>
             <label htmlFor="auth-email">邮箱地址</label><input id="auth-email" ref={emailInput} type="email" name="email" autoComplete="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" />
