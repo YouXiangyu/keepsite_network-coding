@@ -134,7 +134,8 @@ function validateSession(value: unknown): AuthSession {
 function requireSignedIn(session: AuthSession): SignedInSession {
   if (!session.authenticated || !session.user || typeof session.user.id !== 'string' || !session.user.id || typeof session.user.email !== 'string'
       || typeof session.user.name !== 'string'
-      || session.user.guestExpiresAt !== undefined && (!Number.isSafeInteger(session.user.guestExpiresAt) || session.user.guestExpiresAt <= 0)
+      || session.user.guestExpiresAt !== undefined && (!Number.isSafeInteger(session.user.guestExpiresAt)
+        || session.user.guestExpiresAt <= 0 || !Number.isFinite(new Date(session.user.guestExpiresAt).getTime()))
       || typeof session.csrfToken !== 'string' || !session.csrfToken) {
     throw new ApiError('登录状态不完整，请重新登录。', 401);
   }
@@ -474,7 +475,7 @@ export async function downloadMedia(media: MediaRef, signal: AbortSignal, observ
 }
 
 const repository = 'YouXiangyu/keepsite_network-coding';
-export type AndroidRelease = { version: string; notes: string; url?: string };
+export type AndroidRelease = { version: string; notes: string; size?: number; url?: string };
 type ReleaseAsset = { name?: string; state?: string; size?: number; browser_download_url?: string };
 
 export async function latestAndroidRelease(signal: AbortSignal): Promise<AndroidRelease | null> {
@@ -491,5 +492,5 @@ export async function latestAndroidRelease(signal: AbortSignal): Promise<Android
     && typeof item.name === 'string' && /\.apk$/i.test(item.name)
     && typeof item.browser_download_url === 'string'
     && item.browser_download_url.startsWith(`https://github.com/${repository}/releases/download/`));
-  return { version: release.tag_name, notes: typeof release.body === 'string' ? release.body : '', url: asset?.browser_download_url };
+  return { version: release.tag_name, notes: typeof release.body === 'string' ? release.body : '', ...(Number.isSafeInteger(asset?.size) ? { size: asset.size } : {}), url: asset?.browser_download_url };
 }

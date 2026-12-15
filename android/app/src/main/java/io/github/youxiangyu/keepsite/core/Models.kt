@@ -6,6 +6,8 @@ import java.io.File
 
 const val MAX_IMAGE_BYTES = 12L * 1024 * 1024
 const val CACHE_BYTES = 128L * 1024 * 1024
+const val MAX_NOTE_LENGTH = 500
+const val MAX_SELECTION = 200
 val FIELD_NAMES = listOf("title", "cinema", "hall", "seat", "showtime")
 
 data class TicketFields(
@@ -37,7 +39,7 @@ data class Ticket(
     val id: String, val fields: TicketFields, val fieldSources: Map<String, String>,
     val createdAt: Long, val updatedAt: Long, val version: Long, val inputVersion: Long,
     val original: MediaRef, val poster: MediaRef?, val processingStatus: String,
-    val processingError: String?, val operationId: String,
+    val processingError: String?, val operationId: String, val note: String = "",
 ) {
     val cover get() = poster ?: original
     fun coverFor(preference: String?): MediaRef? = when (preference) {
@@ -70,8 +72,10 @@ data class MediaLoad(val file: File? = null, val status: String, val source: Str
 data class DraftView(
     val ticketId: String?, val fields: TicketFields, val hasPhoto: Boolean, val photoName: String,
     val operationId: String, val uploadId: String, val pendingConfirmation: Boolean = false,
-    val previewFile: File? = null,
+    val previewFile: File? = null, val initialFields: TicketFields = fields,
+    val note: String = "", val initialNote: String = "", val memoryOnly: Boolean = false,
 )
+class LibraryFeedback(val text: String)
 data class AppState(
     val session: Session? = null, val tickets: List<Ticket> = emptyList(), val ready: Boolean = false,
     val connected: Boolean = false, val cursor: Long = 0, val busy: String = "", val error: String = "",
@@ -81,7 +85,8 @@ data class AppState(
     /** Exact submission acknowledged by the server. */
     val completedAuth: AuthSubmission? = null,
     val coverPreference: String? = null,
-    val coverPreferenceError: String = "",
+    val coverPreferenceError: String = "", val lastSyncMillis: Long = 0,
+    val feedback: LibraryFeedback? = null,
 )
 
 /** UI calls are non-blocking. Listener/media callbacks are delivered on the main thread. */
@@ -90,6 +95,7 @@ interface AppController : Closeable {
     fun subscribe(listener: (AppState) -> Unit): Closeable
     fun setForeground(foreground: Boolean)
     fun refresh()
+    fun refreshLibrary() = refresh()
     fun startGuest()
     fun login(email: String, password: String)
     fun register(submission: AuthSubmission, password: String)
@@ -109,10 +115,13 @@ interface AppController : Closeable {
     fun newDraft()
     fun editDraft(ticketId: String)
     fun setDraftFields(fields: TicketFields)
+    fun setDraftNote(value: String)
+    fun resolveNoteConflict(latest: String, keepDraft: Boolean)
     fun selectPhoto(uri: Uri)
     fun saveDraft()
     fun discardDraft()
     fun deleteTicket(ticketId: String)
+    fun deleteTickets(ticketIds: List<String>)
     fun retryProcessing(ticketId: String)
     fun clearCache()
     fun setPeerEnabled(enabled: Boolean)

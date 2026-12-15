@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">keepsite</string>
+    <string name="journal_review">观影回顾</string>
+    <string name="journal_night">切换到夜场</string>
+    <string name="journal_day">切换到日场</string>
+    <string name="journal_selection">已选 %1$d 张</string>
+    <string name="journal_note_count">备注 · %1$d / %2$d</string>
+    <string name="journal_expiry_short">游客 · %1$s 到期　绑定 ›</string>
+    <string name="journal_expiry">游客票夹 · %1$s 到期　 绑定保留 ›</string>
+    <string name="incoming_tickets">新增 %1$d 张 · 查看</string>
+    <string name="update_current">应用更新 · 当前 %1$s</string>
+    <string name="update_target">应用更新 · 当前 %1$s → %2$s · %3$s</string>
+    <string name="update_metered">本次用流量下载 %1$s</string>
+    <string name="update_retry_install">再次安装 %1$s</string>
+    <string name="update_resume_install">安装已下载的 %1$s</string>
+    <string name="update_progress">%1$s · %2$s%3$s%4$s</string>
+    <string name="update_available">发现新版本</string>
+    <string name="update_candidate">发现可下载的安装包</string>
 </resources>

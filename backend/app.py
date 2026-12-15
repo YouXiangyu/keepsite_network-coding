@@ -113,8 +113,10 @@ def create_app(data_dir: Path | None = None, *, auth_provider=None, object_store
     if auth_provider is None:
         from .auth import install_auth
         auth_provider = install_auth
-    app.state.auth = auth_provider(app, root, on_authenticated=lambda user: accounts.ensure_account(
-        store, user["id"], user["email"], user.get("name", "")))
+    def open_account(user, *, guest_examples=None):
+        accounts.ensure_account(store, user["id"], user["email"], user.get("name", ""), guest_examples=guest_examples)
+
+    app.state.auth = auth_provider(app, root, on_authenticated=open_account)
     if hasattr(app.state.auth, "account_auth"):
         from .guest_retention import expire_guests
         recovery.expire_guests = lambda: expire_guests(app.state.auth, store)

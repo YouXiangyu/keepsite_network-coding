@@ -37,6 +37,24 @@ def restored_app(destination):
     return create_app(destination, object_store=LocalObjectStore(destination / "objects"), auth_provider=FakeAuthFactory(), shared_state=RedisSharedState(), run_recovery=False)
 
 
+def test_notes_restore_with_their_owner_only(tmp_path):
+    app = make_app(tmp_path)
+    with TestClient(app, base_url=ORIGIN) as client:
+        for user in ("alice", "bob"):
+            signed_in(client, user)
+            create(client)
+            applied(client, client.patch("/api/tickets/ticket-1", headers=WRITE_HEADERS,
+                                         json={"note": user + " 的备注", "operationId": "note"}))
+    archive = create_account_backup(app.state.store, USERS["alice"]["id"])
+    with zipfile.ZipFile(archive) as source:
+        assert json.loads(source.read("manifest.json"))["ticketNotes"] == {"ticket-1": "alice 的备注"}
+    destination = tmp_path / "with-notes"
+    restore_account_backup(archive, destination, user_id=USERS["alice"]["id"])
+    with TestClient(restored_app(destination), base_url=ORIGIN) as client:
+        signed_in(client)
+        assert account_snapshot(client)["tickets"][0]["note"] == "alice 的备注"
+
+
 def test_backup_is_scoped_and_deleted_only_media_bytes_are_not_exported(exported, tmp_path):
     app, archive, payload, deleted_payload = exported
     with zipfile.ZipFile(archive) as source:

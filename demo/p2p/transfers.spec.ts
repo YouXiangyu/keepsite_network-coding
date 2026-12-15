@@ -65,9 +65,16 @@ async function observe(context: BrowserContext, fault: Fault) {
 
 async function endpoint(group: string, label: string, fault: Fault = 'none', who = 'alice'): Promise<Endpoint> {
   // Launch separate processes, not merely two tabs sharing a browser profile.
-  const browser = await chromium.launch({ channel: 'chromium' });
+  // In a loopback-only runner Chromium needs an enumerated local ICE interface.
+  // Use only a synthetic input device and a fresh context for this local fixture.
+  const loopback = process.env.KEEPSITE_P2P_LOOPBACK === '1';
+  const browser = await chromium.launch({
+    channel: 'chromium',
+    args: loopback ? ['--allow-loopback-in-peer-connection', '--use-fake-device-for-media-stream'] : [],
+  });
   try {
     const context = await browser.newContext({ baseURL: origin, viewport: { width: 1440, height: 1000 } });
+    if (loopback) await context.grantPermissions(['microphone'], { origin });
     await observe(context, fault);
     const response = await context.request.post('/__test/session', { headers: fixtureHeaders, data: { group, who, label } });
     expect(response.ok()).toBeTruthy();
@@ -154,7 +161,8 @@ test('two independent Chromium processes transfer verified bytes directly withou
     expect(observed.receivedBytes).toBeGreaterThan(devices.target.fixture.media.size);
     expect(observed.binaryMessages).toBeGreaterThan(32);
     await devices.target.page.getByRole('link', { name: '账户与设备', exact: true }).click();
-    await expect(devices.target.page.locator('[data-testid="peer-transfer"][data-path="peer"][data-route="direct"][data-status="complete"]')).toHaveCount(1);
+    await devices.target.page.getByText('传输详情', { exact: true }).click();
+    await expect(devices.target.page.locator('[data-testid="peer-transfer"][data-path="peer"][data-route="direct"][data-status="complete"]')).toBeVisible();
     await testInfo.attach('direct-transfer.json', { body: JSON.stringify({ fixture: devices.target.fixture, browserVersion: devices.target.browser.version(), verifiedCache: await cached(devices.target), observed, records: await transferRecords(devices.target), serverMediaRequests: 0, scope: 'same-host independent Chromium; fake Redis; local object store; no TURN or real S3' }), contentType: 'application/json' });
     await devices.target.page.reload();
     await expect(devices.target.page.getByTestId('peer-inventory')).toHaveAttribute('data-count', '1');

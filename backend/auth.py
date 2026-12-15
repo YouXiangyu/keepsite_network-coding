@@ -469,6 +469,20 @@ class AuthService:
         if sid:
             self._invalidate_digest(hashed(sid))
 
+    def discard_failed_login(self, session):
+        """Only discard a new guest registration when no ticket workspace was committed."""
+        user = session['user']
+        if 'guestExpiresAt' not in user:
+            return self.invalidate(session['sid'])
+        digest = hashed(session['sid'])
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('DELETE FROM sessions WHERE sid_hash=?', (digest,))
+            if not self.account_auth.owner_exists(user['id']):
+                db.execute('DELETE FROM guest_accounts WHERE account_id=? AND sid_hash=?', (user['id'], digest))
+            db.commit()
+        self._notify_revoked(digest)
+
     def _invalidate_digest(self, digest):
         with self.db() as db:
             db.execute('DELETE FROM sessions WHERE sid_hash=?', (digest,))
@@ -672,11 +686,13 @@ def install_auth(app: FastAPI, data_root: Path, on_authenticated=None, *, config
             return on_authenticated(user)
         if service.account_auth.owner_exists(user['id']):
             return
+        from .guest_examples import prepare_examples
+        examples = prepare_examples(app.state.store.storage)
         # Serialize initial creation against conversion and expiry, including a delayed request.
         with service.db() as db:
             db.execute('BEGIN IMMEDIATE')
             service.account_auth._live_target(db, hashed(session['sid']), user['id'])
-            on_authenticated(user)
+            on_authenticated(user, guest_examples=examples)
             db.commit()
 
     async def initialize(session):
@@ -748,7 +764,7 @@ def install_auth(app: FastAPI, data_root: Path, on_authenticated=None, *, config
         try:
             await initialize(session)
         except AuthError:
-            await run_in_threadpool(service.invalidate, session['sid'])
+            await run_in_threadpool(service.discard_failed_login, session)
             raise
         old = request.cookies.get(service.cookie_name)
         if old:

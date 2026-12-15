@@ -18,7 +18,7 @@ def media_ref(store, db, user_id, identifier, assets=None):
             "cloudStatus": "saved" if isinstance(store.storage, S3ObjectStore) else "not_configured"}
 
 
-def present_ticket(store, db, user_id, row, assets=None, processing=None, sources=None):
+def present_ticket(store, db, user_id, row, assets=None, processing=None, sources=None, notes=None):
     if processing is None:
         job = db.execute("""SELECT j.* FROM ticket_processing p JOIN processing_jobs j ON p.job_id=j.id
             WHERE p.user_id=? AND p.ticket_id=? AND j.input_version=? AND j.original_asset_id=?""",
@@ -32,7 +32,9 @@ def present_ticket(store, db, user_id, row, assets=None, processing=None, source
             "SELECT * FROM poster_sources WHERE user_id=? AND ticket_id=?", (user_id, row["id"])).fetchone())
         if source and source["asset_id"] == row["poster_asset_id"]:
             poster["source"] = json.loads(source["source"])
-    return {"id": row["id"], "fields": json.loads(row["fields"]),
+    note = (notes.get(row["id"]) if notes is not None else db.execute(
+        "SELECT note FROM ticket_notes WHERE user_id=? AND ticket_id=?", (user_id, row["id"])).fetchone())
+    return {"id": row["id"], **({"note": note["note"]} if note else {}), "fields": json.loads(row["fields"]),
             "fieldSources": json.loads(row["field_sources"]), "createdAt": row["created_at"],
             "updatedAt": row["updated_at"], "version": row["version"], "inputVersion": row["input_version"],
             "deletedAt": row["deleted_at"], "operationId": row["operation_id"],
@@ -61,8 +63,10 @@ def account_state(store, db, user_id, *, maximum_tickets=None, maximum_bytes=Non
             AND j.original_asset_id=t.original_asset_id""", (user_id, *identifiers))}
         sources = {row["ticket_id"]: row for row in db.execute(
             f"SELECT * FROM poster_sources WHERE user_id=? AND ticket_id IN ({ticket_marks})", (user_id, *identifiers))}
+        notes = {row["ticket_id"]: row for row in db.execute(
+            f"SELECT ticket_id,note FROM ticket_notes WHERE user_id=? AND ticket_id IN ({ticket_marks})", (user_id, *identifiers))}
         for row in batch:
-            ticket = present_ticket(store, db, user_id, row, assets, processing, sources)
+            ticket = present_ticket(store, db, user_id, row, assets, processing, sources, notes)
             size += len(encode(ticket).encode()) + 1
             if maximum_bytes is not None and size > maximum_bytes:
                 raise StoreError(413, "票夹超过同步快照字节容量，未截断任何记录。")

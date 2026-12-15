@@ -34,6 +34,7 @@ sealed class UpdateStatus {
 class UpdateController(private val source: UpdateSource, private val journal: UpdateJournalStore, private val downloads: UpdateDownloads,
                        private val files: UpdateFiles, private val packages: UpdatePackages,
                        private val token: () -> String = { UUID.randomUUID().toString() }) {
+    internal var onVerifying: () -> Unit = {}
     @Synchronized fun check(now: Long, manual: Boolean = false): UpdateStatus {
         var saved = journal.read()
         val active = saved.entry
@@ -102,6 +103,7 @@ class UpdateController(private val source: UpdateSource, private val journal: Up
         if (task.phase == DownloadPhase.FAILED) return UpdateStatus.Failed(task.reason)
         if (task.phase != DownloadPhase.SUCCESS) return UpdateStatus.Transferring(task)
         if (task.destination == null) return UpdateStatus.AwaitingOwnership // Success alone cannot authorize opening a file.
+        onVerifying()
         downloads.open(task.id).use { files.stage(it, candidate) }
         val status = ready(candidate, record)
         if (status == UpdateStatus.Current) return retire(saved.copy(entry = owned), candidate, Retirement.CURRENT, ownership)

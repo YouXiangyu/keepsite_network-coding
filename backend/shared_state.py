@@ -17,7 +17,7 @@ from redis.connection import parse_url
 from redis.exceptions import RedisError
 from redis.retry import Retry
 
-from .contracts import FIELD_NAMES, Identifier, TicketFields
+from .contracts import FIELD_NAMES, NOTE_LIMIT, Identifier, TicketFields
 from .posters import validate_source
 
 log = logging.getLogger(__name__)
@@ -70,6 +70,8 @@ def _valid_snapshot(payload, user_id, server_id, revision):
             if identifier in identities:
                 return False
             identities.add(identifier)
+            if "note" in ticket and (not isinstance(ticket["note"], str) or len(ticket["note"]) > NOTE_LIMIT):
+                return False
             fields, sources = ticket.get("fields"), ticket.get("fieldSources")
             if (not isinstance(fields, dict) or set(fields) != set(FIELD_NAMES)
                     or TicketFields.model_validate(fields).model_dump() != fields

@@ -27,13 +27,13 @@ object Design {
         const val S = 8
         const val M = 12
         const val L = 16
-        const val PAGE = 20
+        const val PAGE = 16
         const val XL = 24
         const val XXL = 32
     }
     object Radius {
         const val PHOTO = 4
-        const val IMAGE = 10
+        const val IMAGE = 14
         const val CONTROL = 12
         const val PANEL = 16
         const val SHEET = 22
@@ -47,6 +47,12 @@ object Design {
         const val INDICATOR = 20
         const val PLACEHOLDER_ICON = 36
         const val NAV_ITEM = 56
+        const val LIST_COVER = 76
+        const val LIST_HEIGHT = 96
+        const val CONTROLS = 288
+        const val BACKDROP_EDGE = 72
+        const val ALBUM_SHORT = 118
+        const val CHART = 52
         const val NAV_ADD = 48
         const val PREVIEW = 220
         const val PROGRESS = 6

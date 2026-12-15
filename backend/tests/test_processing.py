@@ -229,6 +229,19 @@ def test_queue_loss_and_duplicate_delivery_rebuild_from_sql_without_duplicate_wo
         assert current_job(app.state.store)["attempts"] == 1
 
 
+def test_note_edit_survives_active_recognition_without_entering_matching_fields(tmp_path):
+    with pipeline(tmp_path) as (client, app, *_):
+        create(client)
+        identifier = current_job(app.state.store)["id"]
+        job = repository.claim(app.state.store, identifier, "worker-1")
+        result = client.patch("/api/tickets/ticket-1", headers=WRITE_HEADERS,
+                              json={"note": "不发给识别模型", "operationId": "memo-only"})
+        assert result.is_success and current_job(app.state.store)["id"] == identifier
+        matched = repository.save_ocr(app.state.store, job, {"title": "海边来信"})
+        assert matched["title"] == "海边来信" and "note" not in matched
+        assert ticket(client)["note"] == "不发给识别模型"
+
+
 def test_two_consumers_and_expired_leases_fence_old_results(tmp_path):
     with pipeline(tmp_path) as (client, app, *_):
         create(client)

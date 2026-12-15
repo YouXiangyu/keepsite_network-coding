@@ -2,13 +2,26 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical">
-    <TextView android:id="@+id/brand" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="keepsite" />
+    <LinearLayout android:id="@+id/header" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="8dp"
+        android:paddingVertical="4dp">
+        <ImageView android:id="@+id/brand" android:layout_width="116dp" android:layout_height="48dp"
+            android:contentDescription="@string/app_name" android:src="@drawable/keepsite_wordmark" />
+        <Space android:layout_height="1dp" android:layout_width="0dp" android:layout_weight="1" />
+        <ImageButton android:id="@+id/review" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_calendar"
+            android:visibility="gone" android:contentDescription="@string/journal_review" />
+        <ImageButton android:id="@+id/themeToggle" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:visibility="gone"
+            android:contentDescription="@string/journal_night" />
+    </LinearLayout>
     <TextView android:id="@+id/connection" android:layout_width="match_parent" android:layout_height="wrap_content" />
     <TextView android:id="@+id/notice" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:accessibilityLiveRegion="polite" />
     <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent" android:layout_height="3dp" android:indeterminate="true" />
+    <LinearLayout android:id="@+id/updateOffer" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:orientation="horizontal" android:visibility="gone" android:paddingHorizontal="12dp" />
     <FrameLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     <LinearLayout android:id="@+id/navigation" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="12dp" android:paddingTop="8dp"

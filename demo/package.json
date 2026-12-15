@@ -1,7 +1,7 @@
 {
   "name": "demo",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "check:runtime": "node scripts/check-web-runtime.mjs",
@@ -20,6 +20,7 @@
   "dependencies": {
     "@phosphor-icons/react": "2.1.10",
     "@radix-ui/react-dialog": "1.1.19",
+    "qrcode.react": "4.2.0",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },
