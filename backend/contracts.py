@@ -9,6 +9,7 @@ AssetId = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 Text = Annotated[str, Field(max_length=200)]
 NOTE_LIMIT = 500
 TicketNote = Annotated[str, Field(max_length=NOTE_LIMIT)]
+TicketVersion = Annotated[int, Field(strict=True, ge=1)]
 
 
 class Model(BaseModel):
@@ -34,8 +35,13 @@ class Operation(Model):
     operationId: Identifier
 
 
+class DeleteTicket(Operation):
+    expectedVersion: TicketVersion | None = None
+
+
 class DeleteTickets(Operation):
     ticketIds: list[Identifier] = Field(min_length=1, max_length=200)
+    expectedVersions: dict[Identifier, TicketVersion] | None = Field(default=None, max_length=200)
 
     @field_validator("ticketIds")
     @classmethod
@@ -43,6 +49,12 @@ class DeleteTickets(Operation):
         if len(value) != len(set(value)):
             raise ValueError("请勿重复选择同一张电影票。")
         return value
+
+    @model_validator(mode="after")
+    def confirmed_selection(self):
+        if self.expectedVersions is not None and self.expectedVersions.keys() != set(self.ticketIds):
+            raise ValueError("删除确认中的电影票与版本不一致。")
+        return self
 
 
 class CreateTicket(Operation):

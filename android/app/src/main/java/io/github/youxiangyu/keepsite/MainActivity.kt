@@ -700,8 +700,7 @@ class MainActivity : AppCompatActivity() {
                 val latest = live.tickets.associateBy { it.id }
                 if (tickets.any { latest[it.id]?.version != it.version }) {
                     Toast.makeText(this, "票夹已变化，请重新确认。", Toast.LENGTH_SHORT).show()
-                } else if (tickets.size == 1) controller.deleteTicket(first.id)
-                else controller.deleteTickets(tickets.map(Ticket::id))
+                } else controller.deleteTickets(tickets)
             }.show()
     }
     private fun updateLibrary(state: AppState) {

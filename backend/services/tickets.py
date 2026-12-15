@@ -61,8 +61,12 @@ def apply(store, user_id, identifier, action, body):
                 should_process = store.processing_enabled
         elif action in ("delete", "batch-delete"):
             # A missing or unauthorized row rolls back the whole selection.
+            versions = (body.expectedVersions or {}) if action == "batch-delete" else {identifier: body.expectedVersion}
             for ticket_id in changed_ids:
                 row = store.ticket(db, user_id, ticket_id)
+                expected = versions.get(ticket_id)
+                if expected is not None and expected != row["version"]:
+                    raise StoreError(412, "电影票已在另一台设备更新，请刷新票夹后重新确认删除。")
                 db.execute("UPDATE tickets SET deleted_at=?,updated_at=?,version=version+1,input_version=input_version+1,operation_id=? WHERE user_id=? AND id=?",
                            (stamp, stamp, body.operationId, user_id, ticket_id))
                 db.execute("DELETE FROM ticket_notes WHERE user_id=? AND ticket_id=?", (user_id, ticket_id))

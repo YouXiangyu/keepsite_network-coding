@@ -334,7 +334,9 @@ test('marquee and shift selections confirm exactly the displayed tickets, search
   await remove.click();
   await dialog.getByText('确认删除').click();
   await expect(page.locator('.ticket-card')).toHaveCount(4);
-  expect(api.requests.find(req => req.path.endsWith('/batch-delete'))!.body.ticketIds).toEqual(['month-5', 'month-4']);
+  const deletion = api.requests.find(req => req.path.endsWith('/batch-delete'))!.body;
+  expect(deletion.ticketIds).toEqual(['month-5', 'month-4']);
+  expect(deletion.expectedVersions).toEqual({ 'month-5': 1, 'month-4': 1 });
   await expect(options).toHaveCount(0);
 });
 
@@ -389,6 +391,7 @@ test('long press and quick delete open a confirmation, never navigate or delete 
   await dialog.getByText('确认删除').click();
   await expect(card).toHaveCount(0);
   expect(api.requests.filter(req => req.method === 'DELETE')).toHaveLength(1);
+  expect(api.requests.find(req => req.method === 'DELETE')!.body.expectedVersion).toBe(1);
 });
 
 test('a late save receipt cannot dismiss a note overwritten on another device', async ({ page }) => {

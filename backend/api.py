@@ -8,7 +8,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from .backups import create_account_backup
-from .contracts import CreateTicket, DeleteTickets, Identifier, Operation, UpdateTicket
+from .contracts import CreateTicket, DeleteTicket, DeleteTickets, Identifier, Operation, UpdateTicket
 from .media import MAX_IMAGE_BYTES, persist_image, upload_status
 from .object_storage import S3ObjectStore
 from .services import tickets
@@ -112,7 +112,7 @@ def install_routes(app: FastAPI, store, sync_http):
         return tickets.apply(store, current_user(request), identifier, "update", body)
 
     @app.delete("/api/tickets/{identifier}")
-    def delete(request: Request, identifier: str, body: Operation):
+    def delete(request: Request, identifier: str, body: DeleteTicket):
         return tickets.apply(store, current_user(request), identifier, "delete", body)
 
     @app.post("/api/tickets/{identifier}/process")

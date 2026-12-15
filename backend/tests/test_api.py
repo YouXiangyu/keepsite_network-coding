@@ -144,17 +144,26 @@ def test_batch_delete_is_owner_scoped_atomic_and_repeatable(workspace):
         create(client, identifier)
     before = applied(client, client.patch("/api/tickets/one", headers=WRITE_HEADERS,
                                          json={"operationId": "memo", "note": "私密笔记"}))
-    def remove(ids):
-        return client.post(url, headers=WRITE_HEADERS, json={"operationId": "multi", "ticketIds": ids})
+    def remove(ids, **extra):
+        return client.post(url, headers=WRITE_HEADERS, json={"operationId": "multi", "ticketIds": ids, **extra})
     for invalid in [[], ["one", "one"], ["bad id"], [str(n) for n in range(201)]]:
         assert remove(invalid).status_code == 422
     assert remove(["one", "bob-only"]).status_code == 404
     assert account_snapshot(client) == before
     assert client.post(url, json={"operationId": "multi", "ticketIds": ["one", "two"]}).status_code == 403
-    after = applied(client, remove(["one", "two"]))
+    versions = {ticket["id"]: ticket["version"] for ticket in before["tickets"]}
+    stale = {"operationId": "stale-batch", "ticketIds": ["two", "one"],
+             "expectedVersions": {"two": versions["two"], "one": versions["one"] - 1}}
+    assert client.post(url, headers=WRITE_HEADERS, json=stale).status_code == 412
+    assert client.request("DELETE", "/api/tickets/one", headers=WRITE_HEADERS,
+                          json={"operationId": "stale-single", "expectedVersion": versions["one"] - 1}).status_code == 412
+    assert account_snapshot(client) == before
+    assert client.post(url, headers=WRITE_HEADERS, json={**stale, "expectedVersions": {"one": versions["one"]}}).status_code == 422
+    confirmed = {key: versions[key] for key in ("one", "two")}
+    after = applied(client, remove(["one", "two"], expectedVersions=confirmed))
     assert [row["id"] for row in after["tickets"]] == ["three"]
     assert after["cursor"] == before["cursor"] + 2
-    assert applied(client, remove(["one", "two"])) == after
+    assert applied(client, remove(["one", "two"], expectedVersions=confirmed)) == after
     assert remove(["three"]).status_code == 409
     with app.state.store.transaction() as db:
         assert db.execute("SELECT COUNT(*) FROM ticket_notes").fetchone()[0] == 0

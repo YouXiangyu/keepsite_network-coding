@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowLeft, Clock } from '@phosphor-icons/react';
 import AppHeader from './app/Cinema';
-import { errorMessage, mutate, signOut, type SignedInSession } from './api';
+import { ApiError, errorMessage, mutate, signOut, type SignedInSession } from './api';
 import { navigate, useLocationPath } from './navigation';
 import { parseRoute, listContext, detailPath, type ListContext } from './app/routes';
 import Link from './app/Link';
@@ -105,9 +105,15 @@ export default function Prototype({ session }: { session: SignedInSession }) {
     const { targets, operationId, onDeleted } = deleting;
     const single = targets.length === 1 ? targets[0] : null;
     void runMutation(() => single
-      ? mutate('/api/tickets/' + encodeURIComponent(single.id), 'DELETE', { operationId })
-      : mutate('/api/tickets/batch-delete', 'POST', { operationId, ticketIds: targets.map(t => t.id) }), {
-      onStart: () => setActionError(''), onError: error => setActionError(errorMessage(error)),
+      ? mutate('/api/tickets/' + encodeURIComponent(single.id), 'DELETE', { operationId, expectedVersion: single.version })
+      : mutate('/api/tickets/batch-delete', 'POST', {
+        operationId, ticketIds: targets.map(t => t.id), expectedVersions: Object.fromEntries(targets.map(t => [t.id, t.version])),
+      }), {
+      onStart: () => setActionError(''),
+      onError: error => {
+        setActionError(errorMessage(error));
+        if (error instanceof ApiError && error.status === 412) void retry();
+      },
       onCancel: () => setActionError('删除结果待确认，请刷新票夹核对。'),
       onSuccess: () => {
         setDeleting(undefined);

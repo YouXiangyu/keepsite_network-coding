@@ -51,17 +51,22 @@ class JournalTest {
     }
 
     @Test fun deleteUsesSingleOrAtomicBatchAndRejectsInvalidKeys() {
-        val single = TicketCommand.prepare(listOf("a"), false)
+        val a = ticket(1).copy(id = "a", version = 3)
+        val b = ticket(2).copy(id = "b", version = 5)
+        val single = TicketCommand.delete(listOf(a))
         assertEquals("/api/tickets/a", single.path)
         assertEquals("DELETE", single.method)
-        val pair = TicketCommand.prepare(listOf("b", "a"), false)
+        assertEquals(3L, single.body("test").getLong("expectedVersion"))
+        val pair = TicketCommand.delete(listOf(b, a))
         assertEquals("/api/tickets/batch-delete", pair.path)
         assertEquals("POST", pair.method)
         assertEquals("a", pair.body("test").getJSONArray("ticketIds").getString(0))
-        assertEquals(pair.key, TicketCommand.prepare(listOf("a", "b"), false).key)
-        assertNotEquals(single.key, TicketCommand.prepare(listOf("a"), true).key)
+        assertEquals(5L, pair.body("test").getJSONObject("expectedVersions").getLong("b"))
+        assertEquals(pair.key, TicketCommand.delete(listOf(a, b)).key)
+        assertNotEquals(pair.key, TicketCommand.delete(listOf(a, b.copy(version = 6))).key)
+        assertNotEquals(single.key, TicketCommand.process("a").key)
         for (bad in listOf(emptyList(), listOf("a", "a"), listOf("a,b"), (1..201).map(Int::toString)))
-            assertThrows(IllegalArgumentException::class.java) { TicketCommand.prepare(bad, false) }
+            assertThrows(IllegalArgumentException::class.java) { TicketCommand.delete(bad.map { a.copy(id = it) }) }
     }
 
     @Test fun guestIdentityRequiresARealExpiryAndAcceptsAnEmptyEmail() {

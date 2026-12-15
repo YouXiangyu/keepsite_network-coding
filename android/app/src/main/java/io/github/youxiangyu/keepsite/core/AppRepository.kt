@@ -602,10 +602,9 @@ class AppRepository(context: Context) : AppController {
         finishDraft(active, expected)
         publish { it.copy(message = "当前草稿已关闭。") }
     }
-    private fun ticketAction(ids: List<String>, process: Boolean = false) =
-        run(if (process) "正在重新处理" else "正在删除") { expected ->
-            val request = TicketCommand.prepare(ids, process)
-            if (!state.tickets.mapTo(hashSetOf()) { it.id }.containsAll(ids))
+    private fun ticketAction(request: TicketCommand) =
+        run(if (request.processing) "正在重新处理" else "正在删除") { expected ->
+            if (!state.tickets.mapTo(hashSetOf()) { it.id }.containsAll(request.ids))
                 throw ApiFailure(message = "票夹已变化，请重新选择。")
             val (operation, body) = synchronized(lock) {
                 guard(expected)
@@ -614,15 +613,22 @@ class AppRepository(context: Context) : AppController {
                     id to request.body(id)
                 }
             }
-            val receipt = applied(operation) ?: Wire.receipt(api.json(request.path, request.method, body), operation)
+            val receipt = try {
+                applied(operation) ?: Wire.receipt(api.json(request.path, request.method, body), operation)
+            } catch (failure: ApiFailure) {
+                if (failure.status == 412) {
+                    synchronized(lock) { guard(expected); pending.remove(request.key) }
+                    refresh(expected)
+                }
+                throw failure
+            }
             guard(expected); synchronize(expected, receipt)
             synchronized(lock) { guard(expected); pending.remove(request.key) }
-            publish { it.copy(message = if (process) "处理任务已登记。" else "已删除 ${ids.size} 张电影票。") }
+            publish { it.copy(message = if (request.processing) "处理任务已登记。" else "已删除 ${request.ids.size} 张电影票。") }
         }
 
-    override fun deleteTicket(ticketId: String) = ticketAction(listOf(ticketId))
-    override fun deleteTickets(ticketIds: List<String>) = ticketAction(ticketIds.toList())
-    override fun retryProcessing(ticketId: String) = ticketAction(listOf(ticketId), process = true)
+    override fun deleteTickets(tickets: List<Ticket>) = ticketAction(TicketCommand.delete(tickets))
+    override fun retryProcessing(ticketId: String) = ticketAction(TicketCommand.process(ticketId))
     override fun clearCache() = run("正在清除本机缓存") { expected ->
         mediaJobs.forEach(MediaJob::close); cache?.clear(); guard(expected)
         publish { it.copy(message = "本机缓存已清理，云端记录仍保留。") }

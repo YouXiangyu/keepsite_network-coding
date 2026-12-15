@@ -87,9 +87,10 @@ Web 与 Android 的账户页面提供 TMDB 标志和使用声明，详情显示�
 | `GET /api/uploads/{uploadId}` | `{uploadId,status:pending或stored或attached,asset}`；pending 时 asset 为 null，未知/其他账号返回 404 |
 | `GET /api/media/{sha}` | 仅本人有效票根引用可读 |
 | `GET /api/media/{sha}/download` | `{url,expiresAt,transport,sha256,size,mimeType}`；期限为毫秒时间戳，transport 为 server 或 s3 |
-| `POST /api/tickets` | `{id, operationId, originalAssetId, fields:{...}}` |
-| `PATCH /api/tickets/{id}` | `{operationId, fields?:{...}, originalAssetId?}`，只修改显式字段 |
-| `DELETE /api/tickets/{id}` | `{operationId}`；持久墓碑 |
+| `POST /api/tickets` | `{id, operationId, originalAssetId, fields:{...}, note?}`，备注最多 500 个 Unicode 码点 |
+| `PATCH /api/tickets/{id}` | `{operationId, fields?:{...}, originalAssetId?, note?, expectedNote?}`，修改备注时附原文，原文不符返回 412 |
+| `DELETE /api/tickets/{id}` | `{operationId, expectedVersion?}`，保留删除标记。新客户端提交确认时版本，版本变化返回 412 |
+| `POST /api/tickets/batch-delete` | `{operationId, ticketIds, expectedVersions?}`，1 至 200 张，不可重复。新客户端提交每个 ID 对应的确认版本。版本变化返回 412，任一失败整批回滚 |
 | `POST /api/tickets/{id}/process` | `{operationId}`；显式重试，稳定操作标识幂等，返回同步回执 |
 | `GET /api/backup` | 当前账号 schema 3 ZIP，不包含认证数据库或其他账号 |
 
