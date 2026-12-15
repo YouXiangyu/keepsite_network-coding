@@ -104,6 +104,12 @@ def persist_image(store, user_id: str, upload_id: str, raw: bytes):
         if not store.storage.verify(intent["object_key"], intent["size"], intent["asset_id"], intent["mime"]):
             raise StorageError("Uploaded object was not found during verification")
         intent = _complete_upload(store, user_id, upload_id)
+    if intent["status"] == "attached" and (not previous or previous["status"] == "pending"):
+        # The last same-image ticket can be removed while storage is verifying this upload.
+        # Replays that were already attached on entry remain idempotent.
+        with store.transaction() as db:
+            if not store.has_live_reference(db, user_id, intent["asset_id"]):
+                raise StoreError(409, "上传期间原票引用已失效，请重新选择照片后上传。")
     return {**_asset_response(intent), "uploadId": upload_id}
 
 
