@@ -28,7 +28,7 @@ export default function TicketDetails({ ticket, ...props }: Omit<DetailProps, 't
   if (!ticket) return <div className="empty-state">
     <h1>电影票或页面不存在</h1>
     <p>记录可能已被删除，请返回票夹查看。</p>
-    {draft && draft.text !== draft.original && <>
+    {draft && draft.text.trim().length > 0 && <>
       <DraftPrompt changed busy={false} uncertain={false} />
       <p role="alert">这张票已被删除，无法保存。请在离开前复制备注草稿。</p>
       <label className="note-field">备注草稿<textarea readOnly value={draft.text} onFocus={event => event.target.select()} /></label>

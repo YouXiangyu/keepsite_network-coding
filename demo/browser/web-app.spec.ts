@@ -423,6 +423,9 @@ test('a late save receipt cannot dismiss a note overwritten on another device', 
     await expect(page.locator('.ticket-note p')).toHaveText(draft);
     expect(api.requests.filter(r => r.method === 'PATCH').at(-1)!.body.operationId).not.toBe(originalOperation);
   }
+  await page.getByRole('button', { name: '编辑备注' }).click();
+  ticket.deletedAt = Date.now(); ticket.version++; api.revision++;
+  await expect(page.getByRole('textbox', { name: '备注草稿' })).toHaveValue('编辑页修改');
 });
 
 test('conflicting and remotely deleted notes preserve the local draft', async ({ page }) => {
