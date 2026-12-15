@@ -721,8 +721,6 @@ def install_auth(app: FastAPI, data_root: Path, on_authenticated=None, *, config
                 response = await call_next(request)
             except (AuthError, sqlite3.Error) as error:
                 response = failure(error)
-                if isinstance(error, AuthError) and error.status == 401:
-                    service.clear_cookie(response, service.cookie_name)
         if path.startswith('/api'):
             response.headers['Cache-Control'] = 'no-store'
         return response
@@ -733,15 +731,12 @@ def install_auth(app: FastAPI, data_root: Path, on_authenticated=None, *, config
             session = await run_in_threadpool(service.session, request.cookies.get(service.cookie_name))
             if session:
                 await initialize(session)
-            response = JSONResponse(service.public_state(session))
-            if not session:
-                service.clear_cookie(response, service.cookie_name)
-            return response
+            # A delayed anonymous response must not expire a newer login in another tab.
+            # Invalid session IDs are rejected server-side until the next login replaces them.
+            return JSONResponse(service.public_state(session))
         except AuthError as error:
             if error.status in (401, 403):
-                response = JSONResponse(service.public_state())
-                service.clear_cookie(response, service.cookie_name)
-                return response
+                return JSONResponse(service.public_state())
             return failure(error)
 
     async def payload(request, allowed):
@@ -784,6 +779,8 @@ def install_auth(app: FastAPI, data_root: Path, on_authenticated=None, *, config
             await payload(request, ())
             existing = await run_in_threadpool(service.session, request.cookies.get(service.cookie_name))
             if existing:
+                if 'guestExpiresAt' not in existing['user']:
+                    raise AuthError(409, '当前已登录正式账号。请刷新页面，退出账号后再体验游客票夹。', 'already_signed_in')
                 return JSONResponse(service.public_state(existing))
             service.limiter.check('', 'guest-create', request.client.host if request.client else 'unknown', include_ip=False)
             return await login_response(await run_in_threadpool(service.create_guest), request)

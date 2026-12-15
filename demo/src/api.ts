@@ -224,7 +224,9 @@ export async function startGuest() {
   const scope = epoch;
   const result = await jsonRequest('/api/auth/guest', { method: 'POST', ...jsonBody({}) });
   assertSessionEpoch(scope);
-  return requireSignedIn(validateSession(result));
+  const guest = requireSignedIn(validateSession(result));
+  if (guest.user.guestExpiresAt === undefined) throw new ApiError('未获得游客会话，请刷新页面核对登录状态。', 401);
+  return guest;
 }
 export async function signIn(email: string, password: string) {
   const scope = epoch;

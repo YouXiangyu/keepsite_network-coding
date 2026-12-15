@@ -7,7 +7,7 @@ M4 沿用独立 SQLite schema 3，通过固定分页快照、持久增量和 Web
 ## 当前能力与边界
 
 - 保留 Cognito 邮箱/Google 登录、HttpOnly 服务端会话、加密令牌、精确 Origin 和 CSRF 校验；业务归属只取服务器认证身份。
-- 新账号创建空票夹，无初始化模板、社交、分类、标签、徽章或浮雕任务。原 AnyImage worker 不再加载；不安装或下载旧模型。
+- 新正式账号创建空票夹。游客首次进入时由服务端创建六张示例票，删除后不重建。原 AnyImage worker 不再加载，也不安装或下载旧模型。
 - 票根包含片名、影院、影厅、座位和放映时间，允许为空。放映时间只接受可靠的本地 ISO 分钟格式 `YYYY-MM-DDTHH:mm`。字段来源、时间、版本、输入版本与删除墓碑单独保存。
 - 按字段在线修改；同字段按服务端事务应用顺序生效，不同字段分别保留。每次写入携带稳定 `operationId`；相同操作重放返回已确认的同步屏障，不同载荷复用操作标识返回 409。删除墓碑阻止旧请求复活记录。
 - 原票和海报分别引用；纠错不提前撤下既有有效海报。配置私有 S3、Redis、远程视觉识别接口和海报来源后，自动登记识别/海报任务；缺少条件时 `capabilities.processing=false`，并通过 `processingUnavailableReason` 说明原因，不伪造识别结果。设备 P2P 留待 M5。
@@ -23,7 +23,7 @@ M4 沿用独立 SQLite schema 3，通过固定分页快照、持久增量和 Web
 
 账户页通过 `GET /api/auth/account/methods` 查询已绑定的邮箱密码和 Google 身份。密码入口支持 `POST /api/auth/account/password/register`、`confirm` 和 `link`；Google 入口分别使用 `/api/auth/account/google/start` 与 `/api/auth/account/google/native/start`，原生应用通过 `native/redeem` 完成绑定。
 
-身份映射保存在认证数据库，关联已验证的 Cognito subject 与不变的应用账户 ID。新登录、会话刷新和 WebSocket 都使用相同映射；不会根据邮箱相等自动合并身份，也不会迁移票根、缓存或 S3 对象。绑定要求近期登录、Origin/CSRF 和目标身份验证；原生交接还校验发起会话、一次性票据、state 与 PKCE。已经归属另一应用账户的身份返回冲突，原账户数据保持不变。个人票据 ZIP 不包含认证数据库，服务器备份仍须同时保留认证数据库与业务数据。
+身份映射保存在认证数据库，关联已验证的 Cognito subject 与不变的应用账户 ID。新登录、会话刷新和 WebSocket 都使用相同映射。不会根据邮箱相等自动合并身份，也不会迁移票根、缓存或 S3 对象。绑定要求 Origin/CSRF 和目标身份验证。正式账号还须近期登录，游客须持有未过期的原会话。原生交接还校验发起会话、一次性票据、state 与 PKCE。已经归属另一应用账户的身份返回冲突，原账户数据保持不变。个人票据 ZIP 不包含认证数据库，服务器备份仍须同时保留认证数据库与业务数据。
 
 当前 Cognito 用户池为邮箱唯一用户名配置。用户已确认允许两种登录方式使用不同邮箱；Google 先登录后，使用另一个可验证邮箱添加密码身份。本轮不调整用户池、不强制移动邮箱或删除 Cognito 用户，不承诺同邮箱的独立双身份。
 
@@ -79,6 +79,7 @@ Web 与 Android 的账户页面提供 TMDB 标志和使用声明，详情显示�
 
 | 接口 | 请求/行为 |
 | --- | --- |
+| `POST /api/auth/guest` | 请求体为 `{}`。新建或复用七天游客会话，返回 `user.guestExpiresAt`。已有正式会话时返回 409，保留原登录状态。 |
 | `GET /api/sync/snapshot` | 固定水位的分页快照，参数 `limit`、`pageToken`；不包含墓碑 |
 | `GET /api/sync/changes` | 参数 `serverId`、`after`、`limit`；连续的 upsert/delete 增量 |
 | `GET /api/operations/{operationId}` | `{serverId,operationId,applied,committedCursor}`；未知/其他账号为 `false/null` |

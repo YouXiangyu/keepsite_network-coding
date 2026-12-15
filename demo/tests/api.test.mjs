@@ -91,7 +91,7 @@ test('guest creation sends no client identity and only accepts a valid session e
     return Response.json(value);
   };
   assert.equal((await api.startGuest()).user.guestExpiresAt, 1900000000000);
-  for (const invalid of [0, null, -1, '123', 1.2, Number.MAX_SAFE_INTEGER]) {
+  for (const invalid of [undefined, 0, null, -1, '123', 1.2, Number.MAX_SAFE_INTEGER]) {
     value.user.guestExpiresAt = invalid;
     await assert.rejects(api.startGuest(), error => error.status === 401);
   }

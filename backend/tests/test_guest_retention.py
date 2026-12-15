@@ -71,9 +71,25 @@ def test_only_fresh_guests_receive_six_real_independent_tickets(integrated):
     assert len(records) == 6 and all("note" not in r for r in records)
     assert {r["id"] for r in records}.isdisjoint(r["id"] for r in tickets)
     client.cookies.clear()
-    login(client, provider, "normal")
+    normal = login(client, provider, "normal")
+    # A second tab may still show the guest button after a regular sign-in.
+    refused = client.post("/api/auth/guest", headers=HEADERS, json={})
+    assert refused.status_code == 409 and "set-cookie" not in refused.headers
+    assert client.get("/api/auth/session").json()["user"] == normal["user"]
     assert account_snapshot(client)["tickets"] == []
     assert client.get(tickets[0]["media"]["original"]["url"]).status_code == 404
+
+
+def test_delayed_anonymous_responses_cannot_erase_a_new_guest_session(integrated):
+    client, _, _, _ = integrated
+    session = client.get("/api/auth/session")
+    snapshot = client.get("/api/sync/snapshot?limit=100")
+    assert not session.json()["authenticated"] and snapshot.status_code == 401
+    trial, _ = guest(client)
+    # Apply the earlier responses last, as a browser with two tabs can do.
+    for response in (session, snapshot):
+        client.cookies.extract_cookies(response)
+        assert client.get("/api/auth/session").json().get("user") == trial["user"]
 
 
 def test_failure_midway_never_publishes_a_partial_guest_library(integrated, monkeypatch):

@@ -243,7 +243,7 @@ class AppRepository(context: Context) : AppController {
                 throw ApiFailure(message = "当前服务暂未开放游客体验，请使用其他方式登录。")
             throw failure
         }
-        if (!session.authenticated) Wire.invalid()
+        if (!session.authenticated || (path == "/api/auth/guest" && session.guestExpiresAt == null)) Wire.invalid()
         guard(expected); install(session, expected); if (foreground) synchronize(expected)
     }
     override fun register(submission: AuthSubmission, password: String) = authAction("正在注册", "/api/auth/register",
