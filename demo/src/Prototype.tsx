@@ -20,7 +20,6 @@ import ProcessingStatus from './features/tickets/ProcessingStatus';
 import PosterAttribution from './features/tickets/PosterAttribution';
 import DeviceStatus from './features/tickets/DeviceStatus';
 import AccountMethods from './features/AccountMethods';
-import NetworkMonitorPage from './features/network/NetworkMonitor';
 import { sourceLabels } from './features/tickets/processing';
 import { matchesTicketSearch } from './features/tickets/search';
 

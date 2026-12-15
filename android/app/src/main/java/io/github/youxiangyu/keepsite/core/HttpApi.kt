@@ -21,11 +21,10 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-class HttpApi(val origin: String, private val secrets: SecretStore, private val diagnostics: NetworkDiagnostics? = null) : Closeable {
+class HttpApi(val origin: String, private val secrets: SecretStore) : Closeable {
     private val base = origin.toHttpUrl()
     private val serial = AtomicLong()
     private val requestScope = ThreadLocal<Long>()
-    private val diagnosticParent = ThreadLocal<NetworkMonitor.Operation?>()
     @Volatile private var closed = false
     private val cookieLock = Any()
     private var cookie: Cookie? = null
@@ -59,10 +58,6 @@ class HttpApi(val origin: String, private val secrets: SecretStore, private val 
         finally { if (previous == null) requestScope.remove() else requestScope.set(previous) }
     }
     private fun requestEpoch() = (requestScope.get() ?: epoch()).also(::check)
-    internal fun <T> withObservation(parent: NetworkMonitor.Operation?, block: () -> T): T {
-        val previous = diagnosticParent.get(); diagnosticParent.set(parent)
-        try { return block() } finally { if (previous == null) diagnosticParent.remove() else diagnosticParent.set(previous) }
-    }
     fun cancelRequests() { serial.incrementAndGet(); client.dispatcher.cancelAll() }
     fun clearSession() {
         cancelRequests()
@@ -100,8 +95,7 @@ class HttpApi(val origin: String, private val secrets: SecretStore, private val 
             }
         }
     }
-    private fun bounded(response: Response, limit: Long, expected: Long, clientMedia: Boolean = false,
-                        observation: NetworkDiagnostics.HttpObservation? = null, mediaObservation: MediaAttempt? = null): ByteArray {
+    private fun bounded(response: Response, limit: Long, expected: Long, clientMedia: Boolean = false): ByteArray {
         val body = response.body ?: throw ApiFailure(message = "服务响应正文缺失。")
         if (body.contentLength() > limit) throw ApiFailure(message = "服务响应超过大小限制。")
         return body.byteStream().use { stream ->
@@ -111,19 +105,17 @@ class HttpApi(val origin: String, private val secrets: SecretStore, private val 
                 check(expected)
                 val count = stream.read(block)
                 if (count == -1) break
-                observation?.read(count)
-                mediaObservation?.read(count)
                 if (output.size().toLong() + count > limit) throw ApiFailure(message = if (clientMedia) "图片大小与记录不一致。" else "服务响应超过大小限制。")
                 output.write(block, 0, count)
             }
             check(expected); output.toByteArray()
         }
     }
-    private fun failure(response: Response, expected: Long, observation: NetworkDiagnostics.HttpObservation? = null): ApiFailure {
+    private fun failure(response: Response, expected: Long): ApiFailure {
         var message = "请求未成功（${response.code}），请重试。"
         var code = ""
         try {
-            val body = JSONObject(bounded(response, 65536, expected, observation = observation).toString(Charsets.UTF_8))
+            val body = JSONObject(bounded(response, 65536, expected).toString(Charsets.UTF_8))
             when (val detail = body.opt("detail")) {
                 is String -> message = detail.take(500)
                 is JSONObject -> { message = detail.optString("message", message).take(500); code = detail.optString("code").take(100) }
@@ -135,13 +127,6 @@ class HttpApi(val origin: String, private val secrets: SecretStore, private val 
     fun json(path: String, method: String = "GET", body: JSONObject? = null, authenticated: Boolean = true): JSONObject {
         val requestBody = body?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())
         return executeJson(path, method, requestBody, authenticated)
-    }
-    /** Called only for an explicit diagnostic refresh/clear, with an already captured action ticket. */
-    internal fun diagnostics(action: NetworkDiagnostics.ServerAction): Boolean {
-        if (diagnostics?.serverActionCurrent(action) != true) return false
-        val result = ServerDiagnosticsHttp.execute(base, client, action, { session?.authenticated == true }, { session?.csrfToken }, ::builder, ::check)
-        if (action.result == MonitorError.AUTH_REQUIRED) throw ApiFailure(401, message = "登录状态已失效，请重新登录。")
-        return result
     }
     private fun executeJson(path: String, method: String, body: RequestBody?, authenticated: Boolean): JSONObject {
         val expected = requestEpoch()
@@ -179,35 +164,44 @@ class HttpApi(val origin: String, private val secrets: SecretStore, private val 
     }
     fun events(listener: WebSocketListener, expected: Long): WebSocket = client.newWebSocket(builder("/api/sync/events", expected).build(), listener)
 
-    private fun media(path: String, signed: Boolean, ref: MediaRef, expected: Long, attempt: MediaAttempt?): ByteArray {
+    private fun media(path: String, signed: Boolean, ref: MediaRef, expected: Long): ByteArray {
         check(expected)
         val request = if (signed) Request.Builder().url(path).get().build() else builder(path, expected).get().build()
         val transport = if (signed) mediaClient else readClient
-        fun perform(actual: Request, http: NetworkDiagnostics.HttpObservation?): ByteArray {
-          try {
-            attempt?.read(0)
-            return transport.newCall(actual).execute().use { response ->
+        try {
+            return transport.newCall(request).execute().use { response ->
                 check(expected)
-                http?.response(response.code)
-                if (!response.isSuccessful) throw if (signed) ApiFailure(response.code, message = "云端图片读取失败。") else failure(response, expected, http)
+                if (!response.isSuccessful) throw if (signed) ApiFailure(response.code, message = "云端图片读取失败。") else failure(response, expected)
                 if (response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase() != ref.mimeType) {
                     throw ApiFailure(message = "图片格式与记录不一致。")
                 }
-                val bytes = bounded(response, ref.size, expected, true, http, attempt)
+                val bytes = bounded(response, ref.size, expected, true)
                 if (bytes.size.toLong() != ref.size) throw ApiFailure(message = "图片下载不完整。")
                 bytes
             }
-          } catch (failure: IOException) {
-              attempt?.failed(diagnosticIoError(failure)); http?.failedAs(diagnosticIoError(failure))
-              check(expected); throw ApiFailure(message = "图片下载失败，请重新检查。")
-          }
-        }
-        return if (signed) perform(request, null) else diagnostics?.http(expected, base, request, session?.authenticated == true,
-            attempt?.operation ?: diagnosticParent.get(), ::perform) ?: perform(request, null)
+        } catch (_: IOException) { check(expected); throw ApiFailure(message = "图片下载失败，请重新检查。") }
     }
-    fun download(ref: MediaRef, observation: MediaObservation? = null): Pair<ByteArray, String> {
+    fun download(ref: MediaRef): Pair<ByteArray, String> {
         val expected = requestEpoch()
-        return downloadMedia(ref, observation, { json("${ref.url}/download") }, { path, signed, attempt -> media(path, signed, ref, expected, attempt) }, { check(expected) })
+        for (attempt in 0..1) {
+            val auth = json("${ref.url}/download")
+            check(expected)
+            if (Wire.text(auth, "sha256") != ref.sha256 || Wire.number(auth, "size") != ref.size || Wire.text(auth, "mimeType") != ref.mimeType) Wire.invalid()
+            val transport = Wire.text(auth, "transport")
+            val url = Wire.text(auth, "url", 16000)
+            if (transport == "server") {
+                if (url != ref.url) Wire.invalid()
+            } else if (transport != "s3" || !validS3Url(url)) Wire.invalid()
+            if (Wire.number(auth, "expiresAt") <= System.currentTimeMillis()) continue
+            try { return media(url, transport == "s3", ref, expected) to transport }
+            catch (failure: ApiFailure) {
+                if (transport == "server") throw failure
+                if (attempt == 0 && failure.status == 403) continue
+                break
+            }
+        }
+        check(expected)
+        return media(ref.url, false, ref, expected) to "server"
     }
     @Synchronized override fun close() {
         if (closed) return
