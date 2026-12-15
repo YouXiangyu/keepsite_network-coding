@@ -1204,8 +1204,8 @@ class MainActivity : AppCompatActivity() {
         }
         val current = state.tickets.find { it.id == draft.ticketId }
         val missing = draft.ticketId != null && state.ready && current == null
-        val conflict = !draft.pendingConfirmation && current != null && current.note != draft.initialNote &&
-            (model.noteOnly || draft.note.trim() != draft.initialNote)
+        val conflict = !draft.pendingConfirmation && current != null && (draft.needsNoteReview ||
+            current.note != draft.initialNote && (model.noteOnly || draft.note.trim() != draft.initialNote))
         editorConflict?.apply {
             isVisible = conflict || missing || tooLong || draft.memoryOnly
             if (isVisible) {
@@ -1268,7 +1268,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val draft = controller.snapshot().draft
-        val untouched = draft != null && !draft.hasPhoto && draft.fields == draft.initialFields &&
+        val untouched = draft != null && !draft.needsNoteReview && !draft.hasPhoto && draft.fields == draft.initialFields &&
             editorNote?.text.toString() == draft.initialNote && (model.noteOnly ||
                 editorFields.map { it.text.toString() } == draft.initialFields.values().take(4) && editorDateValue == draft.initialFields.showtime)
         if (untouched && controller.snapshot().busy.isBlank()) {

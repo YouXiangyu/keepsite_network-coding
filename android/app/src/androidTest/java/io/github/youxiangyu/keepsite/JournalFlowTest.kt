@@ -89,7 +89,8 @@ class JournalFlowTest {
             "resolveNoteConflict" -> {
                 val latest = args!![0] as String
                 val draft = state.draft!!
-                update(state.copy(draft = draft.copy(initialNote = latest, note = if (args[1] as Boolean) draft.note else latest)))
+                update(state.copy(draft = draft.copy(initialNote = latest, note = if (args[1] as Boolean) draft.note else latest,
+                    needsNoteReview = false)))
             }
             "discardDraft" -> update(state.copy(draft = null))
             "saveDraft" -> {
@@ -99,8 +100,10 @@ class JournalFlowTest {
                 }))
             }
             "deleteTickets" -> {
-                val remove = args!![0] as List<String>
-                update(state.copy(tickets = state.tickets.filterNot { it.id in remove }))
+                val targets = args!![0] as List<Ticket>
+                for (ticket in targets) assertEquals(ticket.version, state.tickets.single { it.id == ticket.id }.version)
+                val ids = targets.map(Ticket::id).toSet()
+                update(state.copy(tickets = state.tickets.filterNot { it.id in ids }))
             }
             "setForeground", "close", "clearNotice" -> Unit
             else -> error("Unexpected journal action ${fn.name}")
@@ -186,6 +189,12 @@ class JournalFlowTest {
         onView(withText("保存备注")).check(matches(org.hamcrest.Matchers.not(isEnabled())))
         tap("保留我的草稿")
         assertEquals("另一端已保存", state.draft?.initialNote)
+        // A saved draft can still need review when the server has since restored the original value.
+        scene.onActivity { update(state.copy(draft = state.draft!!.copy(needsNoteReview = true))) }
+        scene.recreate()
+        onView(withText("保存备注")).check(matches(org.hamcrest.Matchers.not(isEnabled())))
+        tap("保留我的草稿")
+        assertFalse(state.draft!!.needsNoteReview)
         tap("保存备注")
         assertEquals("本地的最后一个字", state.tickets.first().note)
     }

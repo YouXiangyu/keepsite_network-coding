@@ -61,11 +61,11 @@ class AppRepository(context: Context) : AppController {
         val ticketId: String?, val createId: String, val fields: TicketFields, val initialFields: TicketFields,
         val operationId: String, val uploadId: String, val photo: File? = null, val mime: String = "",
         val pending: Boolean = false, val uploaded: MediaRef? = null, val uploadPending: Boolean = false,
-        val note: String = "", val initialNote: String = "",
+        val note: String = "", val initialNote: String = "", val needsNoteReview: Boolean = false,
     ) {
         val awaitingConfirmation get() = pending || uploadPending
         fun view() = DraftView(ticketId, fields, photo != null, if (photo != null) "已选择原票照片" else "",
-            operationId, uploadId, awaitingConfirmation, photo, initialFields, note, initialNote)
+            operationId, uploadId, awaitingConfirmation, photo, initialFields, note, initialNote, needsNoteReview = needsNoteReview)
     }
 
     private fun current(expected: Long) = !closed && expected == api.epoch()
@@ -399,6 +399,7 @@ class AppRepository(context: Context) : AppController {
         val file = AtomicFile(File(draftDirectory(), "draft.json"))
         val body = JSONObject().put("ticketId", active.ticketId ?: JSONObject.NULL).put("createId", active.createId)
             .put("note", active.note).put("initialNote", active.initialNote)
+            .put("needsNoteReview", active.needsNoteReview)
             .put("fields", Wire.fieldsJson(active.fields)).put("initialFields", Wire.fieldsJson(active.initialFields))
             .put("operationId", active.operationId).put("uploadId", active.uploadId).put("pending", active.pending).put("uploadPending", active.uploadPending)
             .put("photo", active.photo?.name ?: JSONObject.NULL).put("mime", active.mime)
@@ -423,7 +424,8 @@ class AppRepository(context: Context) : AppController {
                 Wire.string(data, "mime", 50), Wire.bool(data, "pending"),
                 uploadPending = if (data.has("uploadPending")) Wire.bool(data, "uploadPending") else false,
                 note = if (data.has("note")) Wire.string(data, "note", MAX_NOTE_LENGTH * 2) else "",
-                initialNote = if (data.has("initialNote")) Wire.note(data, "initialNote") else "")
+                initialNote = if (data.has("initialNote")) Wire.note(data, "initialNote") else "",
+                needsNoteReview = data.has("needsNoteReview") && Wire.bool(data, "needsNoteReview"))
             publish { it.copy(draft = draft?.view()) }
         } catch (_: Exception) { publish { it.copy(error = "未提交草稿无法恢复，请重新选择原票。") } }
     }
@@ -471,7 +473,7 @@ class AppRepository(context: Context) : AppController {
     }
     override fun resolveNoteConflict(latest: String, keepDraft: Boolean) = localEdit { active ->
         if (state.tickets.find { it.id == active.ticketId }?.note != latest) active
-        else active.copy(note = if (keepDraft) active.note else latest, initialNote = latest)
+        else active.copy(note = if (keepDraft) active.note else latest, initialNote = latest, needsNoteReview = false)
     }
     override fun selectPhoto(uri: Uri) = run("正在读取照片") { expected ->
         val active = draft ?: throw ApiFailure(message = "请先新建或编辑电影票。")
@@ -503,6 +505,7 @@ class AppRepository(context: Context) : AppController {
     }
     override fun saveDraft() = run("正在保存并核对") { expected ->
         var active = draft ?: throw ApiFailure(message = "当前没有草稿。")
+        if (active.needsNoteReview) throw ApiFailure(message = "请核对另一台设备保存的备注后再提交。")
         Wire.validateFields(active.fields)
         if (active.pending) {
             val receipt = applied(active.operationId)
@@ -578,10 +581,8 @@ class AppRepository(context: Context) : AppController {
             // The first write was accepted. A retry must edit the saved ticket, never create a second copy.
             val fields = current?.fields ?: active.fields
             setDraft(Draft(id, id, fields, fields, UUID.randomUUID().toString(), UUID.randomUUID().toString(),
-                note = active.note, initialNote = current?.note.orEmpty()))
+                note = active.note, initialNote = current?.note.orEmpty(), needsNoteReview = true))
             active.photo?.delete()
-            publish { it.copy(error = if (current == null) "电影票已被删除，仍可复制备注草稿。"
-                else "另一台设备随后修改了备注，最新内容为「${current.note.ifEmpty { "已清空" }}」。草稿已保留，请核对后再保存。") }
             return
         }
         finishDraft(active, expected)

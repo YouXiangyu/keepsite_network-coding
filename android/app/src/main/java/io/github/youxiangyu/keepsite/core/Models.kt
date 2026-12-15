@@ -74,6 +74,7 @@ data class DraftView(
     val operationId: String, val uploadId: String, val pendingConfirmation: Boolean = false,
     val previewFile: File? = null, val initialFields: TicketFields = fields,
     val note: String = "", val initialNote: String = "", val memoryOnly: Boolean = false,
+    val needsNoteReview: Boolean = false,
 )
 class LibraryFeedback(val text: String)
 data class AppState(
