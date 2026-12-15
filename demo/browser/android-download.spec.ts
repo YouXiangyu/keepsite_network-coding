@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const repo = 'YouXiangyu/keepsite_network-coding';
+const repo = 'ZhezhengJiuhan/keepsite_network-coding';
 const api = `https://api.github.com/repos/${repo}/releases/latest`;
 const asset = (tag: string) => ({
   name: 'keepsite.apk', size: 32, state: 'uploaded',

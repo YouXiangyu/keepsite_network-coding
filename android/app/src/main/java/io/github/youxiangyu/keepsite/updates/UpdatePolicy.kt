@@ -7,10 +7,11 @@ import java.security.MessageDigest
 /** Public release data only. The Android bridge supplies identities read by PackageManager. */
 object UpdatePolicy {
     const val PACKAGE = "io.github.youxiangyu.keepsite"
-    const val REPOSITORY = "YouXiangyu/keepsite_network-coding"
+    const val REPOSITORY = "ZhezhengJiuhan/keepsite_network-coding"
     const val MAX_APK_BYTES = 256L * 1024 * 1024
     private const val MAX_METADATA_BYTES = 64 * 1024L
     private const val PREFIX = "/$REPOSITORY/releases/download/"
+    private const val OLD_DOWNLOAD = "https://github.com/YouXiangyu/keepsite_network-coding/releases/download/"
 
     data class Asset(val id: Long, val name: String, val bytes: Long, val sha256: String, val url: String)
     data class Candidate(val tag: String, val notes: String, val apk: Asset, val verification: Asset?) {
@@ -26,7 +27,7 @@ object UpdatePolicy {
     class Verification internal constructor(val candidateIdentity: String, val code: Long, val versionName: String, val certificate: String)
     enum class Action { CURRENT, DOWNLOAD }
 
-    fun release(raw: String): Candidate? {
+    fun release(raw: String, fromStorage: Boolean = false): Candidate? {
         require(raw.toByteArray(Charsets.UTF_8).size <= 256 * 1024) { "版本信息过大。" }
         val value = JSONObject(raw)
         if (flag(value, "draft") || flag(value, "prerelease")) return null
@@ -41,8 +42,8 @@ object UpdatePolicy {
         require(apks.size == 1) { "版本包含多个 APK，无法确定适用安装包。" }
         val records = uploaded.filter { it.opt("name") == "apk-verification.json" }
         require(records.size <= 1) { "版本验证记录不唯一。" }
-        return Candidate(tag, notes, asset(apks.single(), tag, MAX_APK_BYTES),
-            records.singleOrNull()?.let { asset(it, tag, MAX_METADATA_BYTES) })
+        return Candidate(tag, notes, asset(apks.single(), tag, MAX_APK_BYTES, fromStorage),
+            records.singleOrNull()?.let { asset(it, tag, MAX_METADATA_BYTES, fromStorage) })
     }
 
     /** A present but invalid record must fail; only an absent asset permits APK probing. */
@@ -83,7 +84,7 @@ object UpdatePolicy {
         require(verification == null || verification.candidateIdentity == candidate.identity) { "候选版本已变化，请重新检查。" }
     }
 
-    private fun asset(value: JSONObject, tag: String, limit: Long): Asset {
+    private fun asset(value: JSONObject, tag: String, limit: Long, fromStorage: Boolean): Asset {
         val name = text(value, "name", 240)
         require('/' !in name && '\\' !in name) { "版本附件名称无效。" }
         val id = number(value, "id")
@@ -92,7 +93,10 @@ object UpdatePolicy {
         val digest = text(value, "digest", 71)
         require(digest.startsWith("sha256:")) { "版本附件缺少可核验的 SHA-256 摘要。" }
         val hash = digest.removePrefix("sha256:").lowercase().also(::requireSha256)
-        val url = text(value, "browser_download_url", 2048)
+        val saved = text(value, "browser_download_url", 2048)
+        // Previously persisted downloads keep their identity, but never contact the former owner.
+        val url = if (fromStorage && saved.startsWith(OLD_DOWNLOAD))
+            "https://github.com$PREFIX" + saved.removePrefix(OLD_DOWNLOAD) else saved
         val uri = URI(url)
         require(uri.scheme == "https" && uri.host == "github.com" && uri.port == -1 && uri.rawUserInfo == null
             && uri.rawQuery == null && uri.rawFragment == null && uri.path == "$PREFIX$tag/$name"

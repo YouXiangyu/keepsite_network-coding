@@ -9,7 +9,7 @@ import java.util.UUID
 
 data class UpdateSnapshot(val release: String, val verification: String?) {
     fun checked(): Pair<UpdatePolicy.Candidate, UpdatePolicy.Verification?> {
-        val candidate = requireNotNull(UpdatePolicy.release(release)) { "保存的更新候选不再有效。" }
+        val candidate = requireNotNull(UpdatePolicy.release(release, fromStorage = true)) { "保存的更新候选不再有效。" }
         val record = verification?.let { UpdatePolicy.verification(candidate, it.toByteArray(Charsets.UTF_8)) }
         require((candidate.verification == null) == (record == null)) { "保存的版本验证记录缺失。" }
         return candidate to record
