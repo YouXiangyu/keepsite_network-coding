@@ -148,8 +148,9 @@ internal class LibraryActions(
         val activeFilter = model.filter != JournalFilter.ALL && month == null
         count.text = when {
             month != null -> "${visible.size} 张"
+            model.libraryQuery.isNotBlank() -> (if (activeFilter) "${model.filter.label} · " else "找到 ") +
+                "${visible.size} 张 · 共 ${state.tickets.size} 张"
             activeFilter -> "${model.filter.label} · ${visible.size} 张"
-            model.libraryQuery.isNotBlank() -> "找到 ${visible.size} 张 · 共 ${state.tickets.size} 张"
             else -> "${visible.size} 张"
         }
         filter.setColorFilter(context.getColor(if (activeFilter) R.color.mv_accent else R.color.mv_ink))
