@@ -11,6 +11,8 @@
 
 在本仓库进行修改、修复、小版本交付、阶段收尾或服务器维护时，先读取并使用项目技能 [.agents/skills/keepsite-delivery/SKILL.md](.agents/skills/keepsite-delivery/SKILL.md)。关键环境信息集中在该技能的 `references/project-context.md`，操作前核实实时状态。
 
+审查或复审项目 PR 时，使用 [keepsite-pr-review](.agents/skills/keepsite-pr-review/SKILL.md) 核对需求、验证、评分及 GitHub 反馈。
+
 ## 用户通用要求
 
 1. 保持高效。
