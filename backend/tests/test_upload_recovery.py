@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from backend import media
 from backend.app import create_app
-from backend.contracts import Operation, UpdateTicket
+from backend.contracts import DeleteTicket, UpdateTicket
 from backend.media import recover_pending_uploads
 from backend.object_storage import LocalObjectStore, S3ObjectStore, StorageError
 from backend.services import tickets
@@ -180,6 +180,26 @@ def test_stop_before_publication_preserves_pending(workspace, monkeypatch):
         assert db.execute("SELECT COUNT(*) FROM assets").fetchone()[0] == 0
 
 
+def test_last_delete_during_verification_rejects_unusable_upload(workspace, monkeypatch):
+    client, app, storage = workspace
+    original = upload(client)
+    create(client, asset=original)
+    verify = storage.verify
+
+    def delete_during_verification(*args, **kwargs):
+        result = verify(*args, **kwargs)
+        tickets.apply(app.state.store, USERS["alice"]["id"], "ticket-1", "delete", DeleteTicket(operationId="race-delete"))
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "verify", delete_during_verification)
+        assert post_image(client, "other-device").status_code == 409
+    assert client.get(original["url"]).status_code == 404
+    fresh = post_image(client, "fresh-upload")
+    assert fresh.status_code == 200
+    create(client, "replacement", fresh.json())
+
+
 def test_recovery_cannot_regrant_when_concurrent_edit_consumes_then_deletes(workspace, monkeypatch):
     client, app, storage = workspace
     original = upload(client)
@@ -194,7 +214,7 @@ def test_recovery_cannot_regrant_when_concurrent_edit_consumes_then_deletes(work
         result = verify(*args, **kwargs)
         owner = USERS["alice"]["id"]
         tickets.apply(app.state.store, owner, "ticket-1", "update", UpdateTicket(operationId="race-update", fields={"title": "changed"}))
-        tickets.apply(app.state.store, owner, "ticket-1", "delete", Operation(operationId="race-delete"))
+        tickets.apply(app.state.store, owner, "ticket-1", "delete", DeleteTicket(operationId="race-delete"))
         return result
     monkeypatch.setattr(storage, "verify", raced)
     result = client.get("/api/uploads/pending-before-delete")

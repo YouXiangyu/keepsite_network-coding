@@ -2,7 +2,7 @@ import { validateData, validMedia, validTicket, type Ticket, type MediaRef } fro
 import { bytesOf, validPeerEnvelope, type ClientPeerMessage, type PeerMessage } from './media/peerProtocol';
 
 export const API_BASE = '';
-export interface User { id: string; email: string; name: string }
+export interface User { id: string; email: string; name: string; guestExpiresAt?: number }
 export interface AuthSession {
   authenticated: boolean;
   user?: User;
@@ -133,7 +133,10 @@ function validateSession(value: unknown): AuthSession {
 }
 function requireSignedIn(session: AuthSession): SignedInSession {
   if (!session.authenticated || !session.user || typeof session.user.id !== 'string' || !session.user.id || typeof session.user.email !== 'string'
-      || typeof session.user.name !== 'string' || typeof session.csrfToken !== 'string' || !session.csrfToken) {
+      || typeof session.user.name !== 'string'
+      || session.user.guestExpiresAt !== undefined && (!Number.isSafeInteger(session.user.guestExpiresAt)
+        || session.user.guestExpiresAt <= 0 || !Number.isFinite(new Date(session.user.guestExpiresAt).getTime()))
+      || typeof session.csrfToken !== 'string' || !session.csrfToken) {
     throw new ApiError('登录状态不完整，请重新登录。', 401);
   }
   return session as SignedInSession;
@@ -216,6 +219,14 @@ export async function getSession(signal?: AbortSignal) {
   const result = await jsonRequest('/api/auth/session', { signal });
   assertSessionEpoch(scope);
   return validateSession(result);
+}
+export async function startGuest() {
+  const scope = epoch;
+  const result = await jsonRequest('/api/auth/guest', { method: 'POST', ...jsonBody({}) });
+  assertSessionEpoch(scope);
+  const guest = requireSignedIn(validateSession(result));
+  if (guest.user.guestExpiresAt === undefined) throw new ApiError('未获得游客会话，请刷新页面核对登录状态。', 401);
+  return guest;
 }
 export async function signIn(email: string, password: string) {
   const scope = epoch;
@@ -465,8 +476,8 @@ export async function downloadMedia(media: MediaRef, signal: AbortSignal, observ
   return read(`/api/media/${media.assetId}`, 'server');
 }
 
-const repository = 'YouXiangyu/keepsite_network-coding';
-export type AndroidRelease = { version: string; notes: string; url?: string };
+const repository = 'ZhezhengJiuhan/keepsite_network-coding';
+export type AndroidRelease = { version: string; notes: string; size?: number; url?: string };
 type ReleaseAsset = { name?: string; state?: string; size?: number; browser_download_url?: string };
 
 export async function latestAndroidRelease(signal: AbortSignal): Promise<AndroidRelease | null> {
@@ -483,5 +494,5 @@ export async function latestAndroidRelease(signal: AbortSignal): Promise<Android
     && typeof item.name === 'string' && /\.apk$/i.test(item.name)
     && typeof item.browser_download_url === 'string'
     && item.browser_download_url.startsWith(`https://github.com/${repository}/releases/download/`));
-  return { version: release.tag_name, notes: typeof release.body === 'string' ? release.body : '', url: asset?.browser_download_url };
+  return { version: release.tag_name, notes: typeof release.body === 'string' ? release.body : '', ...(Number.isSafeInteger(asset?.size) ? { size: asset.size } : {}), url: asset?.browser_download_url };
 }

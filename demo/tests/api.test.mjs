@@ -79,6 +79,24 @@ test('invalid session identity cannot retain a previously active account', async
   await assert.rejects(api.getSnapshotPage(), error => error.status === 401);
 });
 
+test('guest creation sends no client identity and only accepts a valid session expiry', async () => {
+  const value = signedSession('visitor');
+  value.user = { ...value.user, email: '', guestExpiresAt: 1900000000000 };
+  globalThis.fetch = async (path, options) => {
+    assert.equal(path, '/api/auth/guest');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(options.headers.get('X-Keepsite-Client'), 'web');
+    assert.deepEqual(JSON.parse(options.body), {});
+    return Response.json(value);
+  };
+  assert.equal((await api.startGuest()).user.guestExpiresAt, 1900000000000);
+  for (const invalid of [undefined, 0, null, -1, '123', 1.2, Number.MAX_SAFE_INTEGER]) {
+    value.user.guestExpiresAt = invalid;
+    await assert.rejects(api.startGuest(), error => error.status === 401);
+  }
+});
+
 test('login preserves password bytes and uses the Web client header', async () => {
   const password = '  Aa123456789!  ';
   globalThis.fetch = async (path, options) => {

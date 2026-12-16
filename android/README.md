@@ -2,6 +2,14 @@
 
 独立 Kotlin 原生客户端，包名 `io.github.youxiangyu.keepsite`。工程位于 `demo/` 之外，使用 Android Views、ViewBinding 和现有 schema 3 业务、分页同步与 WebRTC v1 协议。产品范围以 [项目定义与决策主文档](../docs/项目定义与决策主文档.md) 和 [开发计划](../docs/开发计划.md) 为准。
 
+## 当前分支的界面与验收
+
+本地开发基线为 `codex/keepsite-afterglow`。界面规则见 [原生设计说明](../docs/android-development/DESIGN.md)。游客登录、备注和批量删除需要服务端提供对应接口。新游客的六张示例由服务端初始化，应用不会向用户的票夹写入测试图片。
+
+主应用构建时读取 `demo/public/guide/1.png` 至 `6.png` 的摘要，用来区分允许用作背景的公开插画和用户原票。示例图片只作为测试驱动的资产打包。Android 主程序始终使用下文的正式地址。
+
+`JournalFlowTest` 仅用于无网络的空白模拟器。测试通过 Android 测试进程注入内存业务控制器，不替换交付包的网络配置。由于更新检查仍使用真实组件，必须让测试模拟器离线。可传 `-e capture 1` 保存渲染截图。它覆盖原生操作和布局，不用来判断正式账号、服务端部署、云存储或真机识别质量。
+
 ## 改名与现有资料迁移
 
 2026-10-24 起，应用名为 `keepsite`，包名和回调 scheme 均为 `io.github.youxiangyu.keepsite`，Keystore 别名为 `keepsite-session-v1`。这是独立应用身份；安装新包会与旧包并存，不覆盖或清除旧应用。旧应用的私有会话、草稿和缓存受 Android 沙箱隔离，新包不能直接读取；本次也不安装、卸载或清除设备数据。

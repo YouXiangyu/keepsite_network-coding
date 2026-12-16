@@ -18,7 +18,8 @@ data class UpdateUiState(val status: UpdateStatus = UpdateStatus.Current, val bu
                          val command: UpdateCommand? = null, val version: String = BuildConfig.VERSION_NAME,
                          val automaticAllowed: Boolean = false, val installationFailure: Boolean = false, val checked: Boolean = false,
                          val installNotice: String = "", val heldIdentity: String? = null, val candidateBytes: Long = 0,
-                         val knownUpdate: Boolean = false)
+                         val knownUpdate: Boolean = false, val target: String = "", val notes: String = "",
+                         val verifying: Boolean = false, val metered: Boolean = false, val heldVersion: String = "")
 
 /** Only update IO uses this worker; business repository and auth rendering remain independent. */
 class AndroidUpdateRuntime(context: Context) : Closeable {
@@ -33,7 +34,14 @@ class AndroidUpdateRuntime(context: Context) : Closeable {
     private val handoffs by lazy { UpdateHandoffs(FileHandoffStore(File(this.context.noBackupFilesDir, "updates/handoffs.json"))) }
     private val files by lazy { UpdateFiles(File(this.context.filesDir, "updates/verified"), handoffs::protects) }
     private val packages by lazy { AndroidUpdatePackages(this.context) }
-    private val core by lazy { UpdateController(source, journal, AndroidUpdateDownloads(this.context), files, packages) }
+    private val core by lazy { UpdateController(source, journal, AndroidUpdateDownloads(this.context), files, packages).apply {
+        onVerifying = { main.post {
+            if (!closed.get()) {
+                state = state.copy(verifying = true, busy = true)
+                listeners.forEach { it(state) }
+            }
+        } }
+    } }
     @Volatile private var foreground = false
     @Volatile private var guard = UpdateInstallGuard()
     @Volatile var state = UpdateUiState(); private set
@@ -41,6 +49,12 @@ class AndroidUpdateRuntime(context: Context) : Closeable {
     private var failure = ""
     private var installationFailure = false
     private var checked = false
+    private val upgraded = AtomicBoolean()
+    fun takeUpgradeConfirmation() = upgraded.getAndSet(false)
+    fun defer(identity: String) = submit(force = true, clearFailure = false) {
+        if (status is UpdateStatus.Ready && journal.read().entry?.snapshot?.checked()?.first?.identity == identity)
+            handoffs.defer(identity)
+    }
     private var command: UpdateCommand? = null
     private val poll = object : Runnable {
         override fun run() {
@@ -83,11 +97,19 @@ class AndroidUpdateRuntime(context: Context) : Closeable {
         status = core.download(available.snapshot, metered = allowMeteredForCandidate(metered, expectedIdentity, identity), manual = true)
     }
 
-    fun requestInstall(manual: Boolean, sourceAllowed: Boolean) = submit {
+    fun requestInstall(manual: Boolean, sourceAllowed: Boolean, expected: String?) = submit {
         if (!foreground || !guard.allows(manual) || command != null) return@submit
         reconcile()
-        val selected = currentReady() ?: return@submit
+        val selected = currentReady()
+        if (selected == null) {
+            failure = "安装包已不可用，请重新检查更新。"
+            return@submit
+        }
         val (candidate, record) = selected.snapshot.checked()
+        if (expected == null || expected != candidate.identity) {
+            failure = "安装包已变化，请重新确认版本。"
+            return@submit
+        }
         val file = files.candidateFile(candidate)
         files.verify(file, candidate)
         val archive = packages.archive(file)
@@ -161,7 +183,7 @@ class AndroidUpdateRuntime(context: Context) : Closeable {
 
     private fun reconcile() {
         val confirmed = handoffs.confirm(packages.installed())
-        if (confirmed.isNotEmpty()) { failure = ""; installationFailure = false }
+        if (confirmed.isNotEmpty()) { upgraded.set(true); failure = ""; installationFailure = false }
         for (finished in confirmed) {
             val candidate = finished.snapshot.checked().first
             val entry = journal.read().entry
@@ -198,10 +220,15 @@ class AndroidUpdateRuntime(context: Context) : Closeable {
             HandoffKind.RETURNED -> "尚未确认安装结果，可再次安装。"
             null -> if (held != null) "尚未确认安装结果，可再次安装。" else ""
         }
+        val previous = held?.snapshot?.checked()
+        val display = candidate ?: previous
         val update = UpdateUiState(status, pending.get() > 0, failure, identity, held,
             saved.active?.kind == HandoffKind.GRANTED, command, automaticAllowed = failure.isBlank() && identity != null && identity !in saved.offered,
             installationFailure = installationFailure, checked = checked, installNotice = notice, heldIdentity = heldIdentity,
-            candidateBytes = candidate?.first?.apk?.bytes ?: 0, knownUpdate = candidate?.second != null)
+            candidateBytes = display?.first?.apk?.bytes ?: 0, knownUpdate = display?.second != null,
+            target = display?.second?.versionName ?: display?.first?.tag.orEmpty(),
+            notes = display?.first?.notes.orEmpty(), metered = entry?.entry?.metered == true,
+            heldVersion = previous?.second?.versionName ?: previous?.first?.tag.orEmpty())
         main.post { if (!closed.get()) { state = update; listeners.forEach { it(update) } } }
     }
     @Synchronized override fun close() {

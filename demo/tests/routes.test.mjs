@@ -4,6 +4,19 @@ import { parseRoute, listContext, listPath, detailPath, editPath } from '../src/
 
 const via = from => '/tickets/item-1?' + new URLSearchParams({ from });
 
+test('day and filter survive month detail and edit, but dates outside the month never become return destinations', () => {
+  const source = '/months/2024-02?origin=months&sort=showtime&filter=notes&day=29';
+  const state = listContext(source);
+  assert.equal(state.day, '29');
+  assert.equal(state.filter, 'notes');
+  assert.equal(listPath(state), source);
+  assert.equal(parseRoute(editPath('item-1', source)).from, source);
+  for (const bad of ['/months/2026-02?day=29', '/months/2026-04?day=31', '/tickets?day=04',
+    '/months/2026-04?day=00', '/tickets?filter=unknown', '/tickets?filter=notes&filter=originals']) {
+    assert.equal(parseRoute(via(bad)).from, '/tickets', bad);
+  }
+});
+
 test('original routes and unrelated authentication queries keep their existing destinations', () => {
   for (const path of ['/', '/tickets', '/tickets?unknown=value', '/?from=//evil.test']) assert.deepEqual(parseRoute(path), { type: 'tickets' });
   assert.deepEqual(parseRoute('/devices?account_link=success&state=%E9%AA%8C%E8%AF%81'), { type: 'devices' });

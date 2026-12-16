@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowClockwise } from '@phosphor-icons/react';
 import { ApiError, assertSessionEpoch, errorMessage, getOperationStatus, mutate, sessionEpoch, type Capabilities } from '../../api';
 import type { Ticket } from '../../data';
 import type { RunMutation, RunReconciliation } from '../../app/useAccountWorkspace';
 import { processingActive, processingDescription, processingLabels } from './processing';
 
-export default function ProcessingStatus({ ticket, capabilities, busy, runMutation, runReconciliation }: {
+export interface ProcessingProps {
   ticket: Ticket; capabilities?: Capabilities; busy: boolean; runMutation: RunMutation; runReconciliation: RunReconciliation;
-}) {
+}
+
+export function useTicketProcessing({ ticket, capabilities, busy, runMutation, runReconciliation }: ProcessingProps) {
   const operation = useRef<string | null>(null);
   const alive = useRef(true);
   const [notice, setNotice] = useState('');
@@ -58,18 +59,19 @@ export default function ProcessingStatus({ ticket, capabilities, busy, runMutati
       },
     });
   };
+  const label = uncertain ? '重试同一处理请求' : ticket.processing.status === 'not_started' ? '开始识别'
+    : active ? '处理中…' : ticket.processing.status === 'ready' ? '重新处理' : '重试处理';
+  return { start, reconcile, label, active, enabled, failed, uncertain, notice, disabled: !enabled || busy || active && !uncertain };
+}
+
+export default function ProcessingStatus({ ticket, capabilities, enabled }: Pick<ProcessingProps, 'ticket' | 'capabilities'> & { enabled: boolean }) {
   const currentStep = ['queued', 'ocr', 'poster'].indexOf(ticket.processing.status);
+  const active = processingActive(ticket.processing.status);
   return <section className="processing-panel" aria-label="自动处理">
     <h2>自动处理</h2>
     <p className={`processing-state ${active ? 'is-processing' : ''}`} role="status">{processingLabels[ticket.processing.status]}</p>
     {active && <ol className="processing-steps" aria-label="处理阶段">{['排队', '识别票面', '检索海报'].map((label, index) => <li key={label} aria-current={index === currentStep ? 'step' : undefined} data-complete={index < currentStep}>{label}</li>)}</ol>}
     <p>{processingDescription(ticket.processing.status)}</p>
-    {ticket.processing.error && <p className="processing-error" role={ticket.processing.status === 'failed' ? 'alert' : 'status'}>{ticket.processing.error}</p>}
     {!enabled && <p className="processing-unavailable">{!capabilities?.processing ? capabilities?.processingUnavailableReason || '处理配置尚未就绪，当前可手动填写。' : '原票尚未保存到云端，暂不能开始自动处理。'}</p>}
-    {notice && <p className={failed ? 'form-error' : 'processing-notice'} role={failed ? 'alert' : 'status'}>{notice}</p>}
-    <div className="action-row">
-      <button className="secondary-button" disabled={!enabled || busy || active && !uncertain} onClick={start}><ArrowClockwise size={18} />{uncertain ? '重试同一处理请求' : ticket.processing.status === 'not_started' ? '开始识别' : active ? '处理中…' : ticket.processing.status === 'ready' ? '重新处理' : '重试处理'}</button>
-      {uncertain && <button className="secondary-button" disabled={busy} onClick={reconcile}>核对处理请求</button>}
-    </div>
   </section>;
 }

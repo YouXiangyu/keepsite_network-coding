@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const repo = 'YouXiangyu/keepsite_network-coding';
+const repo = 'ZhezhengJiuhan/keepsite_network-coding';
 const api = `https://api.github.com/repos/${repo}/releases/latest`;
 const asset = (tag: string) => ({
   name: 'keepsite.apk', size: 32, state: 'uploaded',
@@ -51,4 +51,16 @@ test('release failures and unavailable releases never offer an old APK', async (
     await expect(page.getByRole('status')).toContainText('暂时无法下载');
     await expect(page.getByRole('link', { name: '下载最新版 APK' })).toHaveCount(0);
   }
+});
+
+test('download from Mine shows the official QR, size and account return path', async ({ page }) => {
+  await page.route(api, route => route.fulfill({ json: { tag_name: 'v2', assets: [{ ...asset('v2'), size: 12582912 }] } }));
+  await page.goto('/download/android?from=mine');
+  await expect(page.getByText('安装包 12.0 MiB')).toBeVisible();
+  await expect(page.locator('.download-qr svg')).toBeVisible();
+  await expect(page.getByRole('link', { name: '返回我的' })).toHaveAttribute('href', '/mine');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.download-qr')).toBeHidden();
+  await page.goto('/download/android?from=https://example.invalid');
+  await expect(page.getByRole('link', { name: '返回登录页' })).toHaveAttribute('href', '/login');
 });

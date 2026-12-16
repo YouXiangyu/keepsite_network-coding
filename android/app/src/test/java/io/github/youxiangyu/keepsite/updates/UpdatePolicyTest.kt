@@ -31,6 +31,19 @@ class UpdatePolicyTest {
     private fun candidate(value: JSONObject) = requireNotNull(UpdatePolicy.release(value.toString()))
     private fun verification(candidate: UpdatePolicy.Candidate, record: JSONObject) = UpdatePolicy.verification(candidate, record.toString().toByteArray())
 
+    @Test fun previousOwnerIsRecognizedOnlyInStoredUpdatesAndNeverUsedForNewRequests() {
+        val metadata = record()
+        val current = release(metadata)
+        val old = current.toString().replace("ZhezhengJiuhan", "YouXiangyu")
+        assertThrows(IllegalArgumentException::class.java) { UpdatePolicy.release(old) }
+        val restored = UpdateSnapshot(old, metadata.toString()).checked()
+        assertEquals(candidate(current), restored.first)
+        assertEquals(4L, requireNotNull(restored.second).code)
+        assertThrows(IllegalArgumentException::class.java) {
+            UpdateSnapshot(old.replace("YouXiangyu", "OtherOwner"), metadata.toString()).checked()
+        }
+    }
+
     @Test fun sameTagUsesNumericApkVersionAndChangedTagCannotManufactureAnUpgrade() {
         val next = record(4); val candidate = candidate(release(next))
         val verified = verification(candidate, next)

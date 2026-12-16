@@ -5,7 +5,7 @@ export const processingLabels: Record<ProcessingStatus, string> = {
   ready: '处理完成', no_match: '未找到可靠海报', failed: '处理失败',
 };
 export const processingActive = (status: ProcessingStatus) => ['queued', 'ocr', 'poster'].includes(status);
-export const sourceLabels = { user: '手动填写', ocr: '识别结果', migration: '迁移保留', empty: '尚未填写' };
+export const sourceLabels = { user: '手动填写', ocr: '识别结果', migration: '导入信息', empty: '尚未填写' };
 
 export function processingDescription(status: ProcessingStatus) {
   const descriptions: Record<ProcessingStatus, string> = {

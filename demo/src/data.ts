@@ -1,5 +1,6 @@
 export const fieldNames = ['title', 'cinema', 'hall', 'seat', 'showtime'] as const;
 export type FieldName = typeof fieldNames[number];
+export const NOTE_LIMIT = 500;
 export type TicketFields = Record<FieldName, string>;
 export interface MediaRef {
   assetId: string; sha256: string; mimeType: string; size: number; width: number; height: number;
@@ -18,6 +19,7 @@ export type PosterSource = CommonsPosterSource | TmdbPosterSource;
 export interface PosterMediaRef extends MediaRef { source: PosterSource }
 export interface Ticket {
   id: string; fields: TicketFields;
+  note?: string;
   fieldSources: Record<FieldName, 'user' | 'ocr' | 'migration' | 'empty'>;
   createdAt: number; updatedAt: number; version: number; inputVersion: number;
   deletedAt: number | null; operationId: string;
@@ -72,6 +74,7 @@ export function validPosterSource(value: unknown): value is PosterSource {
 }
 export function validTicket(value: unknown): value is Ticket {
   if (!object(value) || !identifier(value.id) || !object(value.fields) || !object(value.fieldSources)) return false;
+  if (value.note !== undefined && (typeof value.note !== 'string' || Array.from(value.note).length > NOTE_LIMIT)) return false;
   const fields = value.fields, sources = value.fieldSources;
   return fieldNames.every(key => typeof fields[key] === 'string' && fields[key].length <= (key === 'title' ? 120 : 200) && ['user', 'ocr', 'migration', 'empty'].includes(String(sources[key])))
     && validShowtime(fields.showtime)

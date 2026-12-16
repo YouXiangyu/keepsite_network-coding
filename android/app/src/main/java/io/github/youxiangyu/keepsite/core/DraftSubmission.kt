@@ -18,7 +18,7 @@ internal fun confirmDraftSubmission(
 ) {
     val response = try { write() }
     catch (failure: ApiFailure) {
-        if (failure.status == 404 || failure.status == 422) rejected()
+        if (failure.status == 404 || failure.status == 412 || failure.status == 422) rejected()
         throw failure
     }
     confirm(Wire.receipt(response, operationId))

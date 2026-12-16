@@ -294,7 +294,7 @@ class NativeInteropInstrumentedTest {
             await("changed draft before concurrent deletion") { repository.snapshot().draft?.fields?.hall == "Deleted while editing" }
             val rejectedDraft = repository.snapshot().draft!!
             val deletionCursor = repository.snapshot().cursor
-            main { repository.deleteTicket(created.id) }
+            main { repository.deleteTickets(listOf(repository.snapshot().tickets.single { it.id == created.id })) }
             await("deleted ticket write barrier", 60_000) {
                 val state = repository.snapshot()
                 state.busy.isEmpty() && state.cursor > deletionCursor && state.tickets.none { it.id == created.id }

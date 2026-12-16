@@ -1,0 +1,316 @@
+/* Everyday library controls stay within two rows, including when a cover is pinned. */
+.journal-heading {
+  display: grid; align-items: center; grid-template-columns: minmax(0,1fr) auto; gap: 0 14px;
+  margin-bottom: 17px;
+}
+.journal-heading .collection-title { align-items: center; }
+.journal-heading h1 { font-size: clamp(29px, 2.6vw, 36px); font-weight: 700; }
+.journal-actions { display: flex; align-items: center; gap: 12px; }
+.journal-actions .primary-button, .shuffle { min-height: 44px; border-radius: 24px; padding: 9px 18px; }
+.shuffle { background: var(--panel); border: 1px solid var(--line); color: var(--ink); }
+.shuffle:hover:not(:disabled) { border-color: var(--strong-line); background: var(--soft); }
+.journal-heading .guest-reminder {
+  grid-column: 1 / -1; background: none; border: 0; margin: 0; padding: 0;
+  gap: 0 14px; font-size: 13px;
+}
+.journal-heading .guest-reminder > span, .journal-heading .guest-reminder a { margin-left: 0; min-height: 32px; }
+.workspace[data-page="tickets"] { padding-top: 26px; }
+.workspace[data-page="tickets"] .collection-tools { justify-content: space-between; margin-top: 16px; }
+.workspace[data-page="tickets"] .collection-search { width: min(40%,480px); }
+.workspace[data-page="tickets"] .collection-search input { font-size: 15px; }
+@media (max-width: 760px) {
+  .workspace[data-page="tickets"] { padding-top: 14px; }
+  .journal-heading { gap: 0 6px; margin-bottom: 12px; }
+  .journal-heading .collection-title { min-width: 0; gap: 2px 8px; flex-wrap: wrap; flex-direction: row; align-items: baseline; }
+  .journal-heading .collection-title h1 { font-size: 26px; }
+  .journal-heading .collection-count { font-size: 12px; }
+  .journal-heading .guest-reminder { gap: 12px; font-size: 12px; }
+  .journal-heading .guest-reminder a { margin-left: auto; }
+  .journal-actions { gap: 5px; }
+  .journal-actions .shuffle { padding: 6px 12px; font-size: 14px; min-height: 42px; gap: 6px; }
+  .workspace[data-page="tickets"] .collection-search { flex-basis: 100%; width: 100%; }
+  .workspace[data-page="tickets"] .collection-search input { font-size: 16px; }
+  .workspace[data-page="tickets"] .collection-tools { gap: 8px; margin-top: 12px; }
+}
+@media (max-width: 430px) {
+  .journal-heading .collection-title { flex-direction: column; gap: 0; min-height: 53px; }
+}
+/* First-run walkthrough, kept outside the collection. */
+.library-guide {
+  position: relative; display: flex; align-items: center; gap: clamp(16px, 2.3vw, 34px);
+  padding: 16px 22px; border: 1px solid var(--line); border-radius: 16px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--accent) 5%, var(--panel)), var(--panel) 62%);
+  margin-bottom: 10px;
+}
+.guide-copy { min-width: 0; flex: 1; }
+.guide-meta { color: var(--accent); font-size: 12px; letter-spacing: .08em; font-weight: 600; }
+.guide-copy h2 { font-size: 17px; line-height: 1.45; margin: 4px 0; }
+.guide-copy p { font-size: 14px; line-height: 1.65; color: var(--muted); text-wrap: pretty; }
+.guide-example { width: 104px; display: grid; justify-items: center; gap: 6px; }
+.guide-photos { display: flex; justify-content: center; align-items: center; width: 100%; }
+.guide-photos img { display: block; width: 52px; height: 70px; object-fit: cover; border-radius: 7px; transform: rotate(-8deg); box-shadow: 0 4px 12px #0003; border: 2px solid #fff8e9; }
+.guide-photos img + img { margin-left: -14px; transform: rotate(7deg); }
+.guide-photos img:only-child { width: 76px; height: 52px; transform: rotate(-4deg); }
+.example-caption { font-size: 12px; color: var(--muted); text-align: center; }
+.guide-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: end; }
+.guide-actions button { border-radius: 24px; min-height: 44px; font-size: 14px; }
+.guide-skip { color: var(--muted); padding: 4px 0; }
+.guide-skip:hover { color: var(--ink); }
+.guide-covers { display: flex; gap: 8px; padding: 0; margin: 12px 0 0; min-width: 0; border: 0; }
+.guide-covers label, .cover-options label {
+  display: flex; align-items: center; gap: 8px; background: var(--paper); min-height: 58px;
+  cursor: pointer; border: 1px solid var(--line); padding: 6px 16px; border-radius: var(--radius-control); font-size: 14px;
+}
+.guide-covers label:has(:checked), .cover-options label:has(:checked) { color: var(--accent); background: var(--tint); border-color: currentColor; }
+.guide-covers input, .cover-options input { margin: 0; }
+.guide-covers img { width: 48px; height: 44px; object-fit: contain; }
+
+/* Browse and filter. */
+.collection-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin: 26px 0 22px; }
+.collection-title { display: flex; align-items: baseline; gap: 12px; margin-right: auto; }
+.collection-title h2 { font-size: 26px; font-weight: 670; line-height: 1.25; }
+.collection-count { font-size: 14px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.collection-search {
+  display: flex; align-items: center; gap: 9px; padding: 0 12px 0 15px; background: var(--panel);
+  border-radius: 24px; border: 1px solid var(--line); color: var(--muted); width: clamp(224px, 22vw, 340px);
+}
+.collection-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb,var(--accent) 10%,transparent); }
+.collection-search input { width: 100%; min-width: 0; background: transparent; border: 0; font-size: 14px; color: var(--ink); min-height: 44px; padding: 0; }
+.collection-search input:focus-visible { outline: 0; }
+.collection-search input::placeholder { color: var(--quiet); opacity: 1; }
+.collection-search kbd { border-radius: 6px; border: 1px solid var(--strong-line); padding: 2px 6px; font: 12px/1.2 var(--display); }
+.tool-strip { display: inline-flex; align-items: center; gap: 8px; }
+.collection-sort { position: relative; display: inline-flex; align-items: center; }
+.collection-sort select { position: relative; z-index: 1; appearance: none; border: 0; border-radius: 10px; background: transparent; min-height: 44px; padding: 0 28px 0 10px; font-weight: 550; font-size: 14px; }
+.collection-sort select option { color: var(--ink); background: var(--panel); }
+.collection-sort svg { pointer-events: none; position: absolute; right: 7px; }
+.view-switch { display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 13px; }
+.view-switch .icon-button { border-radius: 11px; }
+.view-switch [aria-pressed="true"] { color: var(--accent); background: var(--tint); }
+.select-mode, .filter-menu summary {
+  display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px;
+  white-space: nowrap; color: var(--muted); min-height: 44px; min-width: 44px;
+  padding-inline: 10px; border-radius: 11px; font-weight: 500;
+}
+.select-mode:hover, .filter-menu summary:hover { background: var(--panel); color: var(--ink); }
+.select-mode[aria-pressed="true"], .filter-menu summary[data-active="true"] { color: var(--accent); background: var(--tint); }
+.filter-menu { position: relative; }
+.filter-menu summary { list-style: none; }
+.filter-menu summary::-webkit-details-marker { display: none; }
+.filter-options {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 204px;
+  padding: 6px; background: var(--raised); border-radius: 16px; border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+.filter-options button { display: flex; align-items: center; width: 100%; padding: 10px; min-height: 44px; gap: 12px; color: var(--ink); border-radius: 10px; font-size: 14px; }
+.filter-options small { margin-left: auto; color: var(--muted); font-size: 13px; }
+.filter-options button svg { font-size: 19px; }
+.filter-options button:hover { background: var(--soft); }
+.filter-options button[aria-pressed="true"] { color: var(--accent); background: var(--tint); }
+
+/* Each media cell and its caption form a single ticket. */
+.ticket-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); align-items: start;
+  column-gap: clamp(17px, 1.7vw, 28px); grid-auto-rows: 1px;
+}
+.ticket-card { min-width: 0; grid-row-end: span calc(var(--ticket-rows, 1) + var(--extra-gap, 16)); position: relative; padding: 0; user-select: none; -webkit-touch-callout: none; }
+.ticket-card > a {
+  display: flow-root; margin: 0; background: var(--panel);
+  border-radius: var(--radius-image); box-shadow: 0 3px 6px #0000000a;
+}
+.ticket-card > a::after {
+  position: absolute; pointer-events: none; content: ''; inset: 0;
+  border-radius: var(--radius-image); border: 1px solid var(--line);
+}
+.ticket-card .ticket-image { width: 100%; aspect-ratio: var(--media-ratio, 3 / 4); max-height: 550px; border-radius: var(--radius-image) var(--radius-image) 0 0; }
+.ticket-card .ticket-image img { -webkit-user-drag: none; }
+.ticket-card-copy {
+  position: relative; padding: 16px 19px 18px; min-width: 0; overflow-wrap: anywhere; border-top: 1px dashed var(--strong-line);
+}
+.ticket-card-copy::before, .ticket-card-copy::after {
+  content: ''; position: absolute; width: 14px; height: 14px; top: -7px; border-radius: 50%;
+  background: var(--paper); z-index: 1;
+}
+.ticket-card-copy::before { left: -7px; }
+.ticket-card-copy::after { right: -7px; }
+.ticket-card h2 {
+  font-size: 18px; font-weight: 620; line-height: 1.42; letter-spacing: .01em;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.ticket-card p { font-size: 13px; color: var(--muted); line-height: 1.55; }
+.ticket-card .ticket-date { font-variant-numeric: tabular-nums; }
+.ticket-grid:not([data-list]) .ticket-card-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; align-items: baseline; }
+.ticket-grid:not([data-list]) .ticket-card-copy > :not(.ticket-cinema, .ticket-date) { grid-column: 1 / -1; }
+.ticket-grid:not([data-list]) .ticket-card-copy:not(:has(time)) .ticket-date { grid-column: 1 / -1; }
+.ticket-card-copy:has(.has-note) h2 { padding-right: 26px; }
+.has-note { position: absolute; top: 17px; right: 18px; color: var(--accent); }
+.ticket-card .ticket-cloud-warning, .ticket-card .poster-fallback-note { color: var(--accent); font-size: 12px; }
+.ticket-card .poster-fallback-note, .ticket-card .media-availability { padding: 0 14px 8px; }
+.ticket-card :is([data-media-status='cached'],[data-media-status='idle'],[data-media-status='loading']) .media-availability,
+.recent-tickets [data-media-status='cached'] .media-availability {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; margin: 0;
+}
+.status-pill { display: inline-block; margin-top: 6px; font-size: 12px; line-height: 1.6; color: var(--accent); }
+.status-pill[data-state='failed'] { color: var(--danger); }
+.ticket-grid[data-list] { display: block; }
+.ticket-grid[data-list] .ticket-card { border-bottom: 1px solid var(--line); }
+.ticket-grid[data-list] .ticket-card > a {
+  display: grid; gap: 22px; grid-template-columns: 78px minmax(0, 1fr) 38px;
+  align-items: center; padding: 16px 8px; background: transparent; box-shadow: none; margin: 0;
+}
+.ticket-grid[data-list] .ticket-card > a::after, .ticket-grid[data-list] .ticket-card-copy::before,
+.ticket-grid[data-list] .ticket-card-copy::after { display: none; }
+.ticket-grid[data-list] .ticket-card-copy { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap: 5px 20px; border: 0; padding: 0; align-items: center; }
+.ticket-grid[data-list] .ticket-cinema { grid-column: 1; display: block; padding: 0; margin: 0; }
+.ticket-grid[data-list] .ticket-date { grid-column: 2; grid-row: 1; margin: 0; font-size: 15px; color: var(--ink); }
+.ticket-grid[data-list] .ticket-seat { grid-column: 2; grid-row: 2; }
+.ticket-grid[data-list] .ticket-image { aspect-ratio: 4 / 5; border-radius: 10px; }
+.ticket-grid[data-list] .ticket-media { font-size: 12px; }
+.ticket-grid[data-list] .image-unavailable { padding: 4px; font-size: 12px; }
+.ticket-grid[data-list] .ticket-card > a > svg { justify-self: center; color: var(--muted); }
+.ticket-grid[data-list] .has-note { position: static; grid-column: 1; grid-row: 3; }
+.ticket-grid[data-list] .ticket-card > a[inert] > svg { visibility: hidden; }
+@media (hover: hover) {
+  .ticket-card a:hover h2, .recent-tickets a:hover h3 { color: var(--accent); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ticket-card .ticket-image img { transition: transform .36s cubic-bezier(.2,.75,.25,1); }
+  .ticket-card a:hover .ticket-image img { transform: scale(1.026); }
+}
+
+/* Selection acts over the same image elements. A floating tray never moves a row. */
+.selection-bar {
+  position: fixed; inset: auto 0 22px; z-index: 25; width: min(584px, calc(100% - 28px));
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-inline: auto;
+  padding: 7px 8px 7px 18px; background: var(--raised); color: var(--ink);
+  border-radius: 18px; border: 1px solid var(--strong-line); box-shadow: 0 8px 40px #0005; font-size: 14px;
+}
+.selection-bar > span { font-weight: 600; }
+.selection-bar small { color: var(--muted); font-size: 12px; }
+.selection-bar .text-button { padding-inline: 6px; }
+.selection-bar .danger-button { margin-left: auto; }
+.grid-interaction { position: relative; }
+.grid-interaction[data-selecting] { user-select: none; touch-action: pan-y pinch-zoom; margin-bottom: 56px; }
+.selection-box { position: absolute; z-index: 2; pointer-events: none; background: #ffcd7c26; border: 1.5px solid var(--accent); border-radius: 6px; }
+.quick-delete {
+  position: absolute; top: 10px; right: 10px; display: grid; place-items: center;
+  width: 44px; height: 44px; border-radius: 50%; color: white; background: #0b111ec7;
+  box-shadow: 0 2px 10px #0003; backdrop-filter: blur(8px);
+  opacity: 0; pointer-events: none; transition: opacity .16s ease;
+}
+.ticket-card:focus-within .quick-delete, .quick-delete:focus-visible { opacity: 1; pointer-events: auto; }
+@media (hover:hover) {
+  .ticket-card:hover .quick-delete { opacity: 1; pointer-events: auto; }
+  .quick-delete:hover { background: #ad383a; }
+}
+.ticket-grid[data-list] .quick-delete { top: 50%; right: 4px; transform: translateY(-50%); }
+.select-ticket {
+  position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: var(--radius-image);
+  scroll-margin-bottom: 106px; touch-action: pan-y pinch-zoom; z-index: 2;
+}
+.select-ticket span {
+  position: absolute; right: 14px; top: 14px; display: grid; place-items: center;
+  width: 28px; height: 28px; border: 2px solid #fff; border-radius: 50%;
+  background: #0a111a59; color: var(--on-action); box-shadow: 0 1px 5px #10202c44;
+}
+.select-ticket[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--accent); }
+.select-ticket[aria-pressed="true"] span { background: var(--action); border-color: var(--action); }
+.ticket-card[data-selected="true"] h2 { color: var(--accent); }
+.ticket-grid[data-list] .select-ticket span { top: 50%; transform: translateY(-50%); }
+@media (min-width:761px) and (max-width:1100px) {
+  .ticket-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .collection-tools { gap: 8px; }
+  .collection-title { gap: 8px; }
+  .collection-title h2 { font-size: 22px; }
+  .collection-count { font-size: 13px; }
+  .filter-menu summary span { display: none; }
+  .tool-strip { gap: 4px; }
+  .collection-search { width: clamp(190px, 23vw, 245px); }
+  .collection-search kbd { display: none; }
+
+  .guide-actions { gap: 10px; }
+}
+@media (max-width: 940px) {
+  .collection-tools .collection-search { flex: 1; min-width: 158px; }
+  .collection-tools .select-mode { padding-inline: 5px; }
+  .collection-tools .select-mode svg { display: none; }
+  .library-guide[data-step="1"] { flex-wrap: wrap; }
+  .library-guide[data-step="1"] .guide-copy { flex-basis: 100%; }
+  .library-guide[data-step="1"] .guide-actions { margin-left: auto; }
+  .ticket-card-copy { padding-inline: 14px; }
+  .ticket-card h2 { font-size: 16px; }
+}
+@media (max-width: 760px) {
+  .collection-upload { display: none; }
+  .library-guide {
+    display: grid; grid-template-columns: 76px minmax(0,1fr); padding: 14px; gap: 8px 14px;
+    margin-bottom: 16px; align-items: center;
+  }
+  .guide-copy { grid-column: 2; }
+  .guide-meta { letter-spacing: .04em; }
+  .guide-copy h2 { font-size: 16px; margin: 3px 0 4px; }
+  .guide-copy p { font-size: 13px; }
+  .guide-example { width: auto; min-width: 0; }
+  .guide-photos img { width: 40px; height: 58px; }
+  .guide-photos img:only-child { width: 62px; height: 50px; }
+  .guide-actions { grid-column: 1/-1; gap: 14px; margin: 0; }
+  .guide-actions button { font-size: 13px; }
+  .guide-skip { margin-right: auto; }
+  .guide-actions .primary-button { padding: 8px 14px; }
+  .library-guide[data-step="1"] .guide-copy { grid-column: 1/-1; }
+  .library-guide[data-step="1"] .guide-actions { margin-left: 0; }
+  .guide-covers label { justify-content: center; flex: 1; padding: 6px 7px; gap: 6px; font-size: 13px; }
+  .guide-covers img { width: 36px; }
+  .collection-tools { gap: 12px; margin: 14px 0; }
+  .collection-title { align-items: center; flex: 0 0 auto; }
+  .collection-title h2 { font-size: 21px; }
+  .collection-count { font-size: 13px; }
+  .collection-search { padding-inline: 12px; }
+  .collection-search input { font-size: 16px; min-height: 42px; }
+  .collection-search input::placeholder { font-size: 13px; }
+  .collection-search kbd { display: none; }
+  .tool-strip { width: 100%; gap: 4px; }
+  .collection-sort select { padding-left: 0; font-size: 14px; }
+  .filter-menu summary { padding-inline: 7px; }
+  .filter-options { right: auto; left: -80px; }
+  .view-switch { margin-left: auto; }
+  .view-switch .icon-button { min-width: 42px; min-height: 42px; }
+  .collection-tools .select-mode { min-width: 44px; padding-inline: 3px; }
+  .ticket-grid { grid-template-columns: repeat(2, minmax(0,1fr)); column-gap: 14px; --extra-gap: 8; }
+  .ticket-grid:not([data-list]) .ticket-card-copy { display: block; }
+  .ticket-card-copy { padding: 11px 12px 12px; }
+  .ticket-card-copy::before, .ticket-card-copy::after { width: 10px; height: 10px; top: -5px; }
+  .ticket-card-copy::before { left: -5px; }
+  .ticket-card-copy::after { right: -5px; }
+  .ticket-card h2 { font-size: 15px; font-weight: 600; }
+  .ticket-card p { font-size: 12px; line-height: 1.5; }
+  .ticket-card .ticket-cinema { display: none; }
+  .ticket-card[data-searching] .ticket-cinema { display: block; }
+  .ticket-card .ticket-date { margin-top: 3px; }
+  .ticket-card .ticket-image { max-height: none; }
+  .ticket-card .has-note { right: 12px; top: 12px; }
+  .ticket-grid[data-list] .ticket-card > a { gap: 13px; padding: 13px 0; grid-template-columns: 68px minmax(0,1fr) 36px; }
+  .ticket-grid[data-list] .ticket-card-copy { display: block; }
+  .ticket-grid[data-list] .ticket-card p { margin-top: 4px; font-size: 12px; }
+  .ticket-grid[data-list] .ticket-card .has-note { position: absolute; right: 4px; top: 0; }
+  .selection-bar { bottom: calc(72px + env(safe-area-inset-bottom)); font-size: 13px; gap: 4px; padding: 6px 9px; }
+  .selection-bar .danger-button { padding-inline: 10px; font-size: 14px; }
+  .selection-bar small { display: none; }
+  .selection-bar small[data-limit] { display: block; order: 1; width: 100%; }
+  .select-ticket { scroll-margin-bottom: calc(158px + env(safe-area-inset-bottom)); }
+  .grid-interaction[data-selecting] { margin-bottom: 82px; }
+  .select-ticket span { top: 10px; right: 10px; width: 24px; height: 24px; }
+}
+@media (max-width: 430px) {
+  .filter-menu summary span { display: none; }
+  .filter-menu summary[data-active="true"]::after { content: ""; width: 5px; height: 5px; background: var(--accent); border-radius: 50%; }
+  .collection-title:has(.collection-count[data-searching]) { flex-direction: column; align-items: start; gap: 0; }
+  .collection-count[data-searching] { font-size: 12px; }
+  .collection-tools .collection-search { min-width: 128px; }
+}
+@media (max-width: 359px) {
+  .tool-strip { gap: 0; }
+  .collection-sort select { padding-right: 16px; font-size: 13px; }
+  .collection-sort svg { right: 1px; }
+  .view-switch .icon-button { min-width: 40px; }
+  .guide-covers img { display: none; }
+}

@@ -72,6 +72,107 @@ def delete(client, identifier="ticket-1", operation="delete-1"):
                           json={"operationId": operation})
 
 
+def test_ticket_note_round_trip_and_clear_without_changing_recognition(workspace):
+    client, _ = workspace
+    first = {"id": "note", "originalAssetId": upload(client)["assetId"], "operationId": "create-note",
+             "note": "散场时还在下雨。\n和朋友一起看的 🎟️"}
+    snapshot = applied(client, client.post("/api/tickets", headers=WRITE_HEADERS, json=first))
+    old = snapshot["tickets"][0]
+    assert old["note"] == first["note"] and "note" not in old["fields"]
+    assert "note" not in old["fieldSources"]
+    changed = applied(client, patch(client, {"seat": "T12"}, identifier="note"))["tickets"][0]
+    assert changed["note"] == first["note"]
+    for invalid in (None, 23, "长" * 501):
+        assert client.patch("/api/tickets/note", headers=WRITE_HEADERS,
+                            json={"note": invalid, "operationId": "bad-note"}).status_code == 422
+    text = "星" * 500
+    edited = applied(client, client.patch("/api/tickets/note", headers=WRITE_HEADERS,
+                                         json={"note": text, "expectedNote": first["note"], "operationId": "edit-note"}))
+    assert edited["tickets"][0]["inputVersion"] == old["inputVersion"]
+    assert edited["tickets"][0]["note"] == text
+    events = client.get("/api/sync/changes", params={"serverId": snapshot["serverId"], "after": snapshot["cursor"]}).json()
+    assert [event["ticket"]["note"] for event in events["changes"]] == [first["note"], text]
+    assert client.patch("/api/tickets/note", headers=WRITE_HEADERS,
+                        json={"note": "different", "operationId": "edit-note"}).status_code == 409
+    stale = client.patch("/api/tickets/note", headers=WRITE_HEADERS, json={
+        "note": "stale", "expectedNote": first["note"], "operationId": "stale", "fields": {"hall": "过期场次"}})
+    assert stale.status_code == 412 and account_snapshot(client) == edited
+    cleared = applied(client, client.patch("/api/tickets/note", headers=WRITE_HEADERS,
+                                          json={"note": "", "expectedNote": text, "operationId": "clear-note"}))
+    assert "note" not in cleared["tickets"][0]
+    assert cleared["tickets"][0]["fields"] == changed["fields"]
+
+
+def test_note_does_not_consume_a_new_upload_of_the_same_original(client):
+    first = upload(client, upload_id="first-photo")
+    create(client, asset=first)
+    second = upload(client, upload_id="other-device")
+    assert first["assetId"] == second["assetId"]
+    assert client.get("/api/uploads/other-device").json()["status"] == "stored"
+
+    applied(client, client.patch("/api/tickets/ticket-1", headers=WRITE_HEADERS,
+                                 json={"operationId": "note-only", "note": "散场以后"}))
+    assert client.get("/api/uploads/other-device").json()["status"] == "stored"
+    create(client, identifier="second-ticket", asset=second)
+    assert client.get("/api/uploads/other-device").json()["status"] == "attached"
+
+
+def test_last_removal_denies_reads_but_preserves_an_independent_verified_upload(client):
+    first = upload(client)
+    create(client, "one", first)
+    create(client, "two", first)
+    other = upload(client, upload_id="other-photo")
+    applied(client, delete(client, "one", "delete-one"))
+    assert client.get("/api/uploads/other-photo").json()["status"] == "stored"
+    assert client.get(first["url"]).status_code == 200
+    applied(client, client.post("/api/tickets/batch-delete", headers=WRITE_HEADERS,
+                                json={"operationId": "delete-last", "ticketIds": ["two"]}))
+    assert client.get("/api/uploads/other-photo").json()["status"] == "stored"
+    assert client.get(first["url"]).status_code == 404
+    create(client, "other-device-ticket", other)
+    assert client.get("/api/uploads/other-photo").json()["status"] == "attached"
+    assert client.get(first["url"]).status_code == 200
+
+
+def test_batch_delete_is_owner_scoped_atomic_and_repeatable(workspace):
+    client, app = workspace
+    url = "/api/tickets/batch-delete"
+    signed_in(client, "bob")
+    create(client, "bob-only")
+    signed_in(client, "alice")
+    for identifier in ["one", "two", "three"]:
+        create(client, identifier)
+    before = applied(client, client.patch("/api/tickets/one", headers=WRITE_HEADERS,
+                                         json={"operationId": "memo", "note": "私密笔记"}))
+    def remove(ids, **extra):
+        return client.post(url, headers=WRITE_HEADERS, json={"operationId": "multi", "ticketIds": ids, **extra})
+    for invalid in [[], ["one", "one"], ["bad id"], [str(n) for n in range(201)]]:
+        assert remove(invalid).status_code == 422
+    assert remove(["one", "bob-only"]).status_code == 404
+    assert account_snapshot(client) == before
+    assert client.post(url, json={"operationId": "multi", "ticketIds": ["one", "two"]}).status_code == 403
+    versions = {ticket["id"]: ticket["version"] for ticket in before["tickets"]}
+    stale = {"operationId": "stale-batch", "ticketIds": ["two", "one"],
+             "expectedVersions": {"two": versions["two"], "one": versions["one"] - 1}}
+    assert client.post(url, headers=WRITE_HEADERS, json=stale).status_code == 412
+    assert client.request("DELETE", "/api/tickets/one", headers=WRITE_HEADERS,
+                          json={"operationId": "stale-single", "expectedVersion": versions["one"] - 1}).status_code == 412
+    assert account_snapshot(client) == before
+    assert client.post(url, headers=WRITE_HEADERS, json={**stale, "expectedVersions": {"one": versions["one"]}}).status_code == 422
+    confirmed = {key: versions[key] for key in ("one", "two")}
+    after = applied(client, remove(["one", "two"], expectedVersions=confirmed))
+    assert [row["id"] for row in after["tickets"]] == ["three"]
+    assert after["cursor"] == before["cursor"] + 2
+    assert applied(client, remove(["one", "two"], expectedVersions=confirmed)) == after
+    assert remove(["three"]).status_code == 409
+    with app.state.store.transaction() as db:
+        assert db.execute("SELECT COUNT(*) FROM ticket_notes").fetchone()[0] == 0
+    changes = client.get("/api/sync/changes", params={"serverId": before["serverId"], "after": before["cursor"]}).json()
+    assert [(e["type"], e["id"]) for e in changes["changes"]] == [("delete", "one"), ("delete", "two")]
+    signed_in(client, "bob")
+    assert [row["id"] for row in account_snapshot(client)["tickets"]] == ["bob-only"]
+
+
 def test_empty_accounts_are_atomic_and_never_clone_templates(workspace):
     client, app = workspace
     with ThreadPoolExecutor(max_workers=4) as pool:

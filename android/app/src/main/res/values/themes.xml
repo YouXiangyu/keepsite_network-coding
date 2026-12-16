@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.keepsite" parent="Theme.MaterialComponents.Light.NoActionBar">
+    <style name="Theme.keepsite" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/mv_primary</item>
         <item name="colorPrimaryVariant">@color/mv_accent</item>
-        <item name="colorOnPrimary">@color/mv_background</item>
+        <item name="colorOnPrimary">@color/mv_on_primary</item>
+        <item name="colorSurface">@color/mv_panel</item>
+        <item name="colorOnSurface">@color/mv_ink</item>
         <item name="colorSecondary">@color/mv_accent</item>
         <item name="android:colorBackground">@color/mv_background</item>
         <item name="android:windowBackground">@color/mv_background</item>
