@@ -1,71 +1,95 @@
-# keepsite · 个人电影票整理与多端同步
+<div align="center">
 
-V0 基线：用响应式 Web 与 Kotlin Android 整理个人电影票，在同一账号的设备间同步。标签 `v0` 指向 `2cb7b06`；后续进入问题修复与增量迭代，不因此自动改变客户端包版本。
+<a href="https://keepsite.space"><img src="demo/public/brand/ticket-k.svg" width="50" alt="票根形的字母 k" /></a>&nbsp;&nbsp;<a href="https://keepsite.space"><picture><source media="(prefers-color-scheme: dark)" srcset="demo/public/brand/keepsite-light.svg" /><img src="demo/public/brand/keepsite.svg" width="194" alt="keepsite" /></picture></a>
 
-支持原票上传、字段编辑、服务端千问视觉识别、TMDB/Commons 海报、邮箱密码与 Google 登录及显式账户绑定。原票与海报存入私有 S3；设备缓存和受限 P2P 用于读取加速。处理失败时保留原票，清缓存不删除云端记录。识别源码替换与已部署版本分开验收，配置凭据不等于服务器已发布新代码。
+### 散场以后，记忆还在放映。
 
-当前需求见[产品规格](docs/项目定义与决策主文档.md)，后续工作见[开发计划](docs/开发计划.md)，已验证范围及限制见[V0 验证摘要](docs/V0验证摘要.md)。
+拍下电影票，收藏原票和海报，写下走出影院时的心情。
 
-## 本地开发入口
+**[keepsite.space](https://keepsite.space)** · **[安卓下载](https://keepsite.space/download/android)** · [版本说明](https://github.com/ZhezhengJiuhan/keepsite_network-coding/releases/latest)
 
-分别按[后端配置与启动](backend/README.md)、[Web 开发](demo/README.md)和[Android 构建](android/README.md)准备环境。完整云端功能需要配置 Cognito、私有 S3、Redis、千问模型接口及海报来源；密钥仅放本机环境文件或服务器配置，不放进源码或 APK。无需下载本地 OCR 模型。
+</div>
 
-仓库尚未选择项目开源许可证；公开前需要确定 LICENSE。第三方许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+<a href="https://keepsite.space/about"><picture><source media="(prefers-color-scheme: dark)" srcset="demo/public/cinema/dusk.webp" /><img src="demo/public/cinema/day.webp" width="100%" alt="海边的露天电影院。点击进入 keepsite 产品介绍。" /></picture></a>
 
-## 代码入口
+## 从一张票，回到那一天
 
-| 范围 | 实现 | 验证 |
-| --- | --- | --- |
-| 身份、会话、CSRF | `backend/auth.py`、`demo/src/AuthGate.tsx`、`demo/src/api.ts` | 身份单测、真实 BFF 组合测试、Web 换号和迟到响应测试 |
-| 票根、字段来源、操作幂等与墓碑 | `backend/contracts.py`、`store.py`、`services/tickets.py`、`state.py` | API、双账号、删除和重试测试 |
-| 图片校验、私有存储、有效引用授权 | `backend/media.py`、`object_storage.py`、`api.py` | 文件类型/大小/哈希、存储故障和媒体授权测试 |
-| 可恢复上传、持久变更、Redis 缓存 | `backend/media.py`、`store.py`、`shared_state.py`、`state.py` | 上传未知结果、事务原子性、缓存损坏/丢失与真实 Redis CI |
-| 视觉识别/海报流水线 | `backend/processing.py`、`processing_repository.py`、`ticket_recognition.py`、`posters.py` | 模型 HTTP/JSON 契约、Streams 恢复、任务租约、纠错/删除竞态与海报发布故障 |
-| 分页、持久增量与通知 | `backend/sync_http.py`、`sync_notifications.py`、`sync_socket.py`、`demo/src/app/accountSync.ts` | 快照一致性、游标边界、写入确认、断线补拉、会话撤销及真实 WebSocket/Redis |
-| 响应式 Web | `demo/src/Prototype.tsx`、`app/`、`features/tickets/` | 运行时契约、单测、浏览器测试和生产构建 |
-| 本机媒体缓存 | `demo/src/mediaCache.ts`、`MediaProvider.tsx` | 账号隔离、全量清理后恢复、空间不足、完整性与按需加载 |
-| 本人设备传输 | `backend/peer_service.py`、`peer_registry.py`、`demo/src/media/` | 授权信令、实际 DataChannel、校验与续传、服务器回退和资源回收 |
-| Kotlin Android | `android/app/src/main/`、`backend/native_auth.py` | JVM 协议/缓存测试、原生仪器测试及 Web 双向联调；真机验收由用户执行 |
-| 综合测量 | `scripts/benchmark-browser.mjs`、`scripts/benchmark-processing.py` | 浏览器矩阵与完整任务采样；远程识别测量需显式允许调用并配置凭据，旧 CPU 结果仍为历史证据 |
-| 账号备份、隔离恢复 | `backend/backups.py`、`scripts/restore-account-backup.py` | 资源限制、ZIP 安全、归属、墓碑和完整性验证 |
-| 旧数据迁移 | `scripts/migrate-movie-tickets.py` | `scripts/tests/test_ticket_migration.py` |
-| 制品发布和回滚 | `scripts/deploy-ubuntu.ps1`、`deploy/ubuntu/` | 隔离发布恢复测试 |
+**第一次来？** 在[登录页](https://keepsite.space/login)选择「以游客身份体验」，翻看六张示例票。游客票夹保留七天，想继续使用，请在到期或退出前绑定邮箱或 Google 账号。
 
-前端网络请求集中在会话作用域内的 `api.ts`，业务写入通过账户级协调入口；后端对象存储 I/O 不占数据库写事务。模块配置和运行命令见[后端说明](backend/README.md)与[前端说明](demo/README.md)。
+<p align="center">
+  <img src="docs/readme/wallet.png" width="31%" alt="票根墙，按片名或影院搜索，原票和海报按比例展示" />&nbsp;
+  <img src="docs/readme/note.png" width="31%" alt="夜场模式下的海边来信，显示放映时间、影院、座位和观影随笔" />&nbsp;
+  <img src="docs/readme/calendar.png" width="31%" alt="十月观影日历，标出三个观影日和对应电影票" />
+</p>
 
-## 旧数据迁移与保护
+- **收藏票根**　从照片里提取片名、影院、影厅、座位和时间。发现错字可以手动改，想看原票随时翻回去。
+- **写下感受**　在手机上记下「回家路上，还在哼片尾曲」，回到电脑上接着写。
+- **重温一场**　用片名或影院的拼音找票，按月份翻日历，或者点「随机回看」试试手气。
 
-2026-10-24 软件正式名称统一为 `keepsite`，包括客户端包名、环境变量、数据库文件名与部署服务名。已有安装与服务器不能直接原地替换；重命名迁移步骤见 [keepsite 迁移说明](docs/keepsite迁移.md)。原用户账户 ID、原票与云端对象不因改名改变。
+以上截图来自移动版 Web，使用虚构的电影票。用同一个正式账号登录网页和 Android，就能在两端打开同一份票夹。
 
-新程序不在启动时升级旧库，也不把旧全局数据归给首次登录者。已有 `backend/data`、`backend/data-v2` 和服务器旧目录保留；M1 使用 `backend/data-v3`，正式服务器目录为 `/var/lib/keepsite-v3`。
+## 票夹如何跨设备同步
 
-迁移工具默认只读清单：
+<img src="docs/readme/architecture.svg" width="100%" alt="Web 和 Android 经 HTTPS 与 WebSocket 连接 FastAPI。SQLite 持久化记录，Redis 分发通知和任务，私有 S3 保存图片。千问识别票面后按配置检索海报。" />
 
-```powershell
-python scripts/migrate-movie-tickets.py --source-snapshot D:/isolated/source-schema2.sqlite3
-```
+[查看架构大图](docs/readme/architecture.svg)
 
-只有明确指定 `--execute --source-media <本地原图副本目录> --destination <全新隔离目录>` 才创建新库。输入须为一致的离线 schema 2 快照；存在 WAL/回滚日志时拒绝。工具核对归属、原图类型、尺寸与 SHA-256，保留完整旧数据库和迁移报告，不联网、不修改源库、不删除源文件。
+**上传和识别分开进行。** 后端核验原图后保存票根。启用自动识别时，后台任务将图片交给千问视觉模型，校验五个字段，再按配置从 TMDB 或 Wikimedia Commons 查找海报。没有匹配时仍显示原票。手动改过的字段优先，迟到的识别结果不会覆盖它们。
 
-只导入旧 `category=movie` 记录及可核实原票；标题标为迁移来源，旧收藏日期不推断为放映时间，其余电影字段留空待纠错。非电影、社交与模型元数据保留在旧数据库副本中。实际云数据迁移、旧对象和 S3 历史版本回收仍须明确方案及授权；隔离本地副本不代表已经恢复到 S3。
+**首次加载和后续同步。** 第一次打开票夹时，客户端分页读取快照。之后 WebSocket 提醒设备有更新，客户端按游标获取变更。如果游标失效或服务端标识改变，客户端会重新获取快照。
 
-## 验证与交付
+**图片按需读取。** 客户端先检查本机缓存，再尝试从本人在线设备通过 WebRTC 获取。直连不可用时仍可走授权的云端下载。清理本机缓存不会删除已保存的云端原图。
 
-在根目录运行后端与迁移/基准测试：
+<details>
+<summary><strong>技术栈与源码入口</strong></summary>
+
+| 模块 | 实现与职责 |
+| --- | --- |
+| [响应式 Web](demo/README.md) | React、TypeScript、Vite。共用一套路由，适配桌面、平板和手机。[票夹界面](demo/src/Prototype.tsx) · [同步逻辑](demo/src/app/accountSync.ts) |
+| [原生 Android](android/README.md) | Kotlin、Android Views、ViewBinding、OkHttp。支持草稿恢复、按需读图和安装包签名验证。[应用源码](android/app/src/main/java/io/github/youxiangyu/keepsite/) |
+| [身份与访问控制](backend/auth.py) | FastAPI、Amazon Cognito。邮箱与 Google 登录、游客绑定、服务器会话、CSRF 校验。所有票根和媒体请求都按账号授权。 |
+| [持久化](backend/store.py) | SQLite 分开存放业务与认证数据。票根变更与操作回执在同一事务写入，支持幂等重试、删除同步和[账号备份](backend/backups.py)。 |
+| [异步处理](backend/processing.py) | Redis Streams 投递任务，SQLite 保留任务状态与重试依据。[千问视觉识别](backend/ticket_recognition.py) · [TMDB](backend/tmdb_posters.py) · [Commons](backend/posters.py) |
+| [多端同步](backend/sync_http.py) | HTTP 快照与增量、[WebSocket 通知](backend/sync_socket.py)、[Redis 缓存](backend/shared_state.py)。重连时从有效游标继续，必要时重建快照。 |
+| [图片存储](backend/object_storage.py) | 私有 S3、[上传恢复](backend/media.py)、[WebRTC 信令](backend/peer_service.py)及 DataChannel。图片哈希用于完整性校验，下载权限由服务端核实。 |
+
+</details>
+
+<details>
+<summary><strong>本地开发与验证</strong></summary>
+
+按 [后端](backend/README.md)、[Web](demo/README.md) 和 [Android](android/README.md) 的说明准备环境。完整功能依赖 Cognito、私有 S3、Redis、千问视觉 API 及海报来源。密钥只保存在受限环境中，不写入源码或安装包。
+
+可在仓库根目录运行后端、迁移和部署恢复测试。
 
 ```powershell
 python -B -m pytest backend/tests scripts/tests -q
 python -B -m pytest deploy/ubuntu/tests -q
 ```
 
-在 `demo/` 运行 `npm run check:runtime`、`npm run test:unit`、`npm run build`、`npm run test:web` 和生产构建故障测试。测试使用隔离数据和测试身份；CI 不持有千问 Key，不调用收费模型，使用离线 HTTP 模拟覆盖识别契约。真实 Redis 由专门测试验证；千问真实调用、Google/邮箱、S3、实际票据、TURN 和真机另行验收。
+在 `demo/` 运行 `npm run check:runtime`、`npm run test:unit`、`npm run build`、`npm run test:web` 和 `npm run test:reliability`。Android 单元测试、Lint、构建与真机验收见 [Android 指南](android/README.md)。
 
-GitHub PR 与 `codex/**` 分支推送运行 `Backend tests`、`Frontend tests`、`Android tests` 和 `deployment-recovery`；后端 CI 使用隔离 Redis 服务执行真实客户端验证。Android CI 编译应用与仪器测试、运行 JVM 测试及 Lint，不将编译成功称为设备测试通过。合并前检查必须对应最新提交，独立代码审查也必须覆盖最新提交。开发交付到提交与 PR，部署、EC2 启停和合并另等用户明确要求，不自动执行。
+项目的 `Application CI` 和 `Deployment recovery` 目前手动暂停。PR 需要本地验证和独立审查，提交、合并、发布 Android 安装包及部署服务器分别核验。
 
-## 部署信息
+</details>
 
-既有环境为 AWS 东京 EC2、Cognito、私有 S3 和 [keepsite.space](https://keepsite.space)。定位信息见[项目运行信息](.agents/skills/keepsite-delivery/references/project-context.md)；当前状态必须现场查询。新版代码或 PR 不代表已部署。发布与回滚说明见 [Ubuntu 部署](deploy/ubuntu/README.md)。
+<details>
+<summary><strong>部署、数据迁移与许可</strong></summary>
 
-2026-10-26 用户明确改为 EC2 24 小时持续运行，自动关机 timer 保持 disabled/inactive；普通发布不改变电源策略。停止或重启需用户明确要求。固定 IP、磁盘、S3 和计算费用按实际使用结算；常开不等于无故障保证。
+网站部署在 AWS 东京区域的 EC2，使用 Nginx 和 HTTPS。部署与回滚见 [Ubuntu 操作说明](deploy/ubuntu/README.md)，账号数据和认证数据应分别备份。仅恢复个人票夹 ZIP 无法恢复登录身份。
 
-历史验收已收拢到 [V0 验证摘要](docs/V0验证摘要.md)，原始报告保留在 Git 历史中，不能替代后续版本验收。Git 不包含数据库、用户照片、凭据、模型或构建缓存；第三方组件说明见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+已有旧版数据请先阅读 [keepsite 迁移说明](docs/keepsite迁移.md)。应用不会在启动时自动升级旧库。对一致的离线 schema 2 快照，可先生成只读迁移清单。
+
+```powershell
+python scripts/migrate-movie-tickets.py --source-snapshot D:/isolated/source-schema2.sqlite3
+```
+
+快照旁存在 WAL 或回滚日志时，迁移工具会拒绝执行。仅当指定 `--execute`、`--source-media` 和全新隔离目标 `--destination` 才会创建新库。工具核验归属与图片完整性，保留源库和迁移报告。旧收藏日期不会被当作放映时间。
+
+仓库尚未指定项目开源许可证。第三方许可和来源见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+</details>
+
+---
+
+[产品规格](docs/项目定义与决策主文档.md) · [开发计划](docs/开发计划.md) · [版本验收](docs/KeepSite-v0.2-UX.md) · [历史](docs/V0验证摘要.md)

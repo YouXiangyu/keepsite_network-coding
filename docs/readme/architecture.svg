@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 500" width="1040" height="500" role="img" aria-labelledby="title desc">
+  <title id="title">keepsite · 票夹同步与图片处理</title>
+  <desc id="desc">网页和 Android 通过 HTTPS 和 WebSocket 与 FastAPI 交互，由服务端校验身份。SQLite 保存记录，私有 S3 保存图片，Redis 缓存并通知变化。后台任务经 Redis Streams 投递，识别票面、匹配海报，完成后同步结果。</desc>
+  <defs>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1 1 7 4 1 7" fill="none" stroke="#477967" stroke-width="1.5"/>
+    </marker>
+    <g id="ports" stroke="#abbea9" stroke-width="2" stroke-dasharray="4 5">
+      <path d="M28 337H1012"/>
+    </g>
+    <style>
+      text { font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; fill: #183f35 }
+      .label { font-size: 17px; font-weight: 600; fill: #49675d; letter-spacing: 1.5px }
+      .name { font-size: 23px; font-weight: 650 }
+      .small { font-size: 17px; fill: #48635d }
+      .link { fill: none; stroke: #477967; stroke-width: 2.4; stroke-linejoin: round; marker-end: url(#tip) }
+      .two { marker-start: url(#tip) }
+      .step { font-size: 20px; font-weight: 650 }
+      .chip { fill: #fffef9; stroke: #ccdace; stroke-width: 1.4 }
+      .icon { fill: none; stroke: #23664f; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round }
+    </style>
+  </defs>
+  <path d="M24 0H1016Q1040 0 1040 24V322a15 15 0 0 0 0 30V476Q1040 500 1016 500H24Q0 500 0 476V352a15 15 0 0 0 0-30V24Q0 0 24 0Z" fill="#f5f6ee"/>
+  <use href="#ports"/>
+  <g class="label">
+    <text x="38" y="42">设备端</text>
+    <text x="385" y="42">服务端</text>
+    <text x="714" y="42">数据与媒体</text>
+    <text x="38" y="377">后台处理</text>
+  </g>
+
+  <rect class="chip" x="36" y="66" width="242" height="91" rx="16"/>
+  <g class="icon">
+    <rect x="54" y="94" width="34" height="27" rx="4"/>
+    <path d="M54 102h34M64 129h14M71 121v8"/>
+    <circle cx="60" cy="98" r="1" fill="#23664f" stroke="none"/>
+  </g>
+  <text x="104" y="104" class="name">Web</text>
+  <text x="104" y="132" class="small">React · TypeScript</text>
+
+  <rect class="chip" x="36" y="214" width="242" height="91" rx="16"/>
+  <g class="icon">
+    <rect x="60" y="239" width="22" height="39" rx="5"/>
+    <path d="M68 244h6M69 273h4"/>
+  </g>
+  <text x="104" y="252" class="name">Android</text>
+  <text x="104" y="280" class="small">Kotlin · Views</text>
+  <path d="M72 163V208" class="link two"/>
+  <text x="90" y="191" class="small">WebRTC 同账号传图</text>
+
+  <path d="M287 112H377" class="link two"/>
+  <path d="M287 260H377" class="link two"/>
+  <rect x="385" y="66" width="246" height="239" rx="18" fill="#173f35"/>
+  <g text-anchor="middle">
+    <text x="508" y="110" style="fill:#ffcf83;font-size:29px;font-weight:700">FastAPI</text>
+    <text x="508" y="140" style="fill:#f5f6ee;font-size:17px">HTTPS · WebSocket</text>
+    <path d="M412 160H604" stroke="#548271"/>
+    <text x="508" y="197" style="fill:#fffef9;font-size:19px">Cognito 登录 · 游客会话</text>
+    <text x="508" y="235" style="fill:#fffef9;font-size:19px">票根写入 · 增量同步</text>
+    <text x="508" y="273" style="fill:#fffef9;font-size:19px">媒体授权 · 设备信令</text>
+  </g>
+
+  <path d="M640 97H705" class="link two"/>
+  <path d="M640 185H705" class="link two"/>
+  <path d="M640 273H705" class="link two"/>
+  <rect x="714" y="62" width="290" height="71" rx="14" class="chip"/>
+  <rect x="714" y="150" width="290" height="71" rx="14" class="chip"/>
+  <rect x="714" y="238" width="290" height="71" rx="14" class="chip"/>
+  <text x="734" y="91" class="name">SQLite</text>
+  <text x="734" y="117" class="small">业务库与认证库分开保存</text>
+  <text x="734" y="179" class="name">Amazon S3</text>
+  <text x="734" y="205" class="small">私有存储 · 原票与海报</text>
+  <text x="734" y="267" class="name">Redis</text>
+  <text x="734" y="293" class="small">缓存、设备状态与变更通知</text>
+
+  <g text-anchor="middle">
+    <rect x="36" y="396" width="200" height="76" rx="13" fill="#dcece0"/>
+    <text x="136" y="428" class="step">投递任务</text>
+    <text x="136" y="454" class="small">Redis Streams</text>
+    <path d="M247 434H282" class="link"/>
+    <rect x="293" y="396" width="200" height="76" rx="13" fill="#ffe5ae"/>
+    <text x="393" y="428" class="step">识别票面</text>
+    <text x="393" y="454" class="small">千问视觉模型</text>
+    <path d="M504 434H539" class="link"/>
+    <rect x="550" y="396" width="200" height="76" rx="13" fill="#ffe5ae"/>
+    <text x="650" y="428" class="step">匹配海报</text>
+    <text x="650" y="454" class="small">TMDB 或 Commons</text>
+    <path d="M761 434H796" class="link"/>
+    <rect x="807" y="396" width="197" height="76" rx="13" fill="#dcece0"/>
+    <text x="905" y="428" class="step">更新票夹</text>
+    <text x="905" y="454" class="small">保存结果 · 通知设备</text>
+  </g>
+</svg>
